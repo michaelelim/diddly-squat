@@ -731,6 +731,94 @@ button, input { font-family: inherit; }
   line-height: 1.2;
 }
 
+.modal-answer {
+  margin-top: 14px;
+  font-size: .62em;
+  font-weight: 600;
+  color: #1b5e3a;
+  line-height: 1.35;
+}
+
+.modal-answer strong {
+  font-family: 'Amaranth', sans-serif;
+  font-size: 1.15em;
+}
+
+.question__answer-wrapper.correct-reveal,
+.question__answer-wrapper.correct-reveal:hover:not(:disabled):not(.sample),
+.final-round .question__answer-wrapper.correct-reveal,
+.final-round .question__answer-wrapper.correct-reveal:hover:not(:disabled):not(.sample) {
+  background-color: #1d7a4a;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .45), 0 0 22px rgba(29, 122, 74, .5);
+}
+
+/* ---------- round recap ---------- */
+
+.recap-screen {
+  justify-content: flex-start;
+  padding: 0 0 28px;
+}
+
+.recap-title { margin-bottom: 2px; }
+
+.recap-subtitle {
+  font-size: clamp(16px, 2.6vmin, 26px);
+  font-weight: 600;
+  opacity: .85;
+  margin-bottom: 6px;
+}
+
+.recap-table {
+  width: min(94vw, 720px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px auto 18px;
+}
+
+.recap-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 16px;
+  padding: 10px 18px;
+}
+
+.recap-row.me { background: rgba(255, 255, 255, .14); }
+
+.recap-row.leader {
+  border-color: #ffd66b;
+  box-shadow: 0 0 0 1px rgba(255, 214, 107, .35), 0 8px 24px rgba(0, 0, 0, .25);
+}
+
+.recap-rank {
+  font-family: 'Amaranth', sans-serif;
+  font-size: clamp(20px, 3vmin, 32px);
+  width: 1.8em;
+  text-align: center;
+  opacity: .8;
+}
+
+.recap-name {
+  flex: 1;
+  text-align: left;
+  font-family: 'Amaranth', sans-serif;
+  font-size: clamp(20px, 3.2vmin, 34px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.recap-score {
+  font-family: 'Amaranth', sans-serif;
+  font-size: clamp(24px, 4vmin, 44px);
+  min-width: 2.6em;
+  text-align: right;
+}
+
+.recap-row.leader .recap-score { color: #ffd66b; }
+
 /* ---------- winner ---------- */
 
 .winner-screen { justify-content: flex-start; padding: 0 0 28px; }

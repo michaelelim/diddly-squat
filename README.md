@@ -7,6 +7,7 @@ A multiplayer quiz show for the whole family, rebuilt from the 2020 React capsto
 - Phones talk through a public MQTT relay over secure WebSockets. No accounts, no install, no server.
 - Old look and rules: indigo background, bokeh blobs, Amaranth and Titillium Web fonts, A-D answer buttons, wrong choices get removed.
 - Three rounds per game: Warm-Up (5 questions, +100 / -75), Double Points (5 questions, +200 / -150), and Final Showdown (3 questions, +300 / -225).
+- A score recap shows between rounds, and a correct answer reveals the right choice in the modal and answer grid.
 - 215 questions in the bundled bank; each game randomly picks 13.
 
 ## Run locally

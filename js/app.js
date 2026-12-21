@@ -96,13 +96,21 @@ function savePlayerRecord(code, name, id) {
 }
 
 function pickDeck() {
-  const pool = shuffle(QUESTIONS.slice())
+  const seen = new Set()
+  const pool = []
+  for (const item of shuffle(QUESTIONS.slice())) {
+    const key = String(item.q || '').trim().toLowerCase().replace(/\s+/g, ' ')
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    pool.push(item)
+  }
   const deck = []
   let poolIndex = 0
   ROUND_PLAN.forEach((round, roundIndex) => {
     for (let i = 0; i < round.count; i++) {
-      const item = pool[poolIndex % pool.length]
+      const item = pool[poolIndex]
       poolIndex++
+      if (!item) return
       const choices = shuffle([item.correct, ...item.wrong])
       deck.push({
         q: item.q,
@@ -339,6 +347,7 @@ function snapshotFor() {
   const cur = inRound ? st.questions[st.qIndex] : null
   const last = st.questions[Math.min(st.qIndex, st.questions.length - 1)] || null
   const roundInfo = cur || last
+  const nextQ = st.questions[st.qIndex + 1] || null
   const players = Object.values(st.players)
     .sort((a, b) => a.joinedAt - b.joinedAt)
     .map(p => ({ id: p.id, name: p.name, score: p.score, connected: !!p.connected }))
@@ -357,6 +366,11 @@ function snapshotFor() {
     isFinalRound: !!(roundInfo && roundInfo.isFinal),
     correctPoints: roundInfo ? roundInfo.correctPoints : ROUND_PLAN[0].correct,
     wrongPoints: roundInfo ? roundInfo.wrongPoints : ROUND_PLAN[0].wrong,
+    nextRoundNumber: nextQ ? nextQ.roundNumber : null,
+    nextRoundName: nextQ ? nextQ.roundName : null,
+    nextIsFinal: !!(nextQ && nextQ.isFinal),
+    nextCorrectPoints: nextQ ? nextQ.correctPoints : null,
+    nextWrongPoints: nextQ ? nextQ.wrongPoints : null,
     question: cur && st.phase !== 'qIntro' ? { q: cur.q, choices: cur.choices.slice() } : null,
     removed: st.removed.slice(),
     reveal: st.reveal && st.phase === 'reveal'
@@ -364,6 +378,7 @@ function snapshotFor() {
           name: st.reveal.name,
           correct: st.reveal.correct,
           delta: st.reveal.delta,
+          answer: st.reveal.correct ? (st.reveal.answer || null) : null,
           remainingMs: Math.max(0, (st.phaseEndsAt || now) - now)
         }
       : null,
@@ -396,7 +411,7 @@ function applyAnswer(playerId, choice) {
   if (!q) return
   if (choice === q.correct) {
     p.score += q.correctPoints
-    st.reveal = { name: p.name, correct: true, delta: q.correctPoints }
+    st.reveal = { name: p.name, correct: true, delta: q.correctPoints, answer: q.choices[q.correct] }
     playSfx('sfx-correct')
   } else {
     p.score += q.wrongPoints
@@ -428,8 +443,17 @@ function finishGame() {
 
 function advanceRound() {
   const st = session.state
+  const finishedQ = st.questions[st.qIndex]
   const next = st.qIndex + 1
   if (next >= st.roundCount) { finishGame(); return }
+  if (finishedQ && finishedQ.roundQuestion >= finishedQ.roundCount) {
+    st.phase = 'recap'
+    st.reveal = null
+    st.phaseEndsAt = 0
+    playSfx('sfx-round-advance')
+    broadcast(true)
+    return
+  }
   st.qIndex = next
   st.removed = [false, false, false, false]
   st.reveal = null
@@ -441,6 +465,25 @@ function advanceRound() {
     playSfx('sfx-final-start')
   } else {
     playSfx('sfx-round-advance')
+  }
+  broadcast(true)
+}
+
+function hostStartNextRound() {
+  if (!session || session.role !== 'host' || !session.state) return
+  const st = session.state
+  if (st.phase !== 'recap') return
+  const next = st.qIndex + 1
+  if (next >= st.roundCount) return
+  st.qIndex = next
+  st.removed = [false, false, false, false]
+  st.reveal = null
+  st.phase = 'qIntro'
+  st.phaseEndsAt = Date.now() + Q_INTRO_MS
+  const nextQ = st.questions[next]
+  if (nextQ && nextQ.isFinal) {
+    playMusic('music-final')
+    playSfx('sfx-final-start')
   }
   broadcast(true)
 }
@@ -864,7 +907,8 @@ function answerButtonsHtml(snap, enabled) {
   return `<div class="question__answer">${q.choices.map((choice, i) => {
     if (snap.removed && snap.removed[i]) return ''
     const dis = enabled ? '' : ' disabled'
-    return `<button class="question__answer-wrapper coolBeans" data-action="answer" data-choice="${i}"${dis}>
+    const right = snap.phase === 'reveal' && snap.reveal && snap.reveal.correct && snap.reveal.answer === choice
+    return `<button class="question__answer-wrapper coolBeans${right ? ' correct-reveal' : ''}" data-action="answer" data-choice="${i}"${dis}>
       <div class="question__letter">${LETTERS[i]}:</div>
       <div class="question__answer-text">${esc(choice)}</div>
     </button>`
@@ -877,7 +921,10 @@ function modalHtml(snap) {
   const text = r.correct
     ? `Correct! ${esc(r.name)} gets ${r.delta} points!`
     : `Incorrect! ${esc(r.name)} loses ${Math.abs(r.delta)} points!`
-  return `<div class="modal" role="alert"><div class="modal-content"><div class="modal-text">${text}</div></div></div>`
+  const answer = r.correct && r.answer
+    ? `<div class="modal-answer">The correct answer is <strong>${esc(r.answer)}</strong></div>`
+    : ''
+  return `<div class="modal" role="alert"><div class="modal-content"><div class="modal-text">${text}</div>${answer}</div></div>`
 }
 
 function splashHtml() {
@@ -1014,6 +1061,30 @@ function gameScreenHtml(snap, isHost) {
   </div>`
 }
 
+function recapHtml(snap, isHost) {
+  const ranked = snap.players.slice().sort((a, b) => b.score - a.score)
+  const topScore = ranked.length ? ranked[0].score : 0
+  const nextLabel = snap.nextIsFinal
+    ? 'Start the Final Showdown'
+    : `Start Round ${snap.nextRoundNumber}: ${esc(snap.nextRoundName)}`
+  return `<div class="App recap-screen">
+    ${topbarHtml(snap.code, isHost)}
+    <h1 class="animate__animated animate__flip screen__title recap-title">Round ${snap.roundNumber} Complete!</h1>
+    <div class="recap-subtitle">${esc(snap.roundName)} scores</div>
+    <div class="recap-table" role="list">
+      ${ranked.map((p, i) => `
+        <div class="recap-row${i === 0 && p.score === topScore && p.score > 0 ? ' leader' : ''}${p.id === session.selfId ? ' me' : ''}" role="listitem">
+          <div class="recap-rank">${i + 1}</div>
+          <div class="recap-name">${esc(p.name)}</div>
+          <div class="recap-score">${p.score}</div>
+        </div>`).join('')}
+    </div>
+    ${isHost
+      ? `<button class="button coolBeans" data-action="next-round">${nextLabel}</button>`
+      : `<p class="hint">Waiting for the host to start ${snap.nextIsFinal ? 'the Final Showdown' : 'the next round'}...</p>`}
+  </div>`
+}
+
 function winnerHtml(snap, isHost) {
   const w = snap.winner || { name: '', score: 0 }
   return `<div class="App winner-screen">
@@ -1115,6 +1186,7 @@ function render() {
       case 'qIntro': html = qIntroHtml(snap, true); break
       case 'question':
       case 'reveal': html = gameScreenHtml(snap, true); break
+      case 'recap': html = recapHtml(snap, true); break
       case 'winner': html = winnerHtml(snap, true); break
       default: html = hostLobbyHtml(snap)
     }
@@ -1142,6 +1214,7 @@ function render() {
       case 'qIntro': html = qIntroHtml(snap, false); break
       case 'question':
       case 'reveal': html = gameScreenHtml(snap, false); break
+      case 'recap': html = recapHtml(snap, false); break
       case 'winner': html = winnerHtml(snap, false); break
       default: html = connectingHtml()
     }
@@ -1201,6 +1274,8 @@ function handleAction(action, el) {
       hostStartPlay(); break
     case 'new-game':
       hostNewGame(); break
+    case 'next-round':
+      hostStartNextRound(); break
     case 'answer':
       if (el) submitAnswer(Number(el.dataset.choice)); break
     case 'leave':
