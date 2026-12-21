@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22157f"/>
+      <stop offset="0.55" stop-color="#0d085c"/>
+      <stop offset="1" stop-color="#07043a"/>
+    </linearGradient>
+    <linearGradient id="q" x1="160" y1="100" x2="350" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff6c2"/>
+      <stop offset="0.5" stop-color="#ffd95e"/>
+      <stop offset="1" stop-color="#ffb52e"/>
+    </linearGradient>
+    <clipPath id="clip"><rect width="512" height="512" rx="112"/></clipPath>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g clip-path="url(#clip)">
+    <circle cx="86" cy="112" r="82" fill="#ff4fd8" opacity=".42"/>
+    <circle cx="438" cy="102" r="64" fill="#5be7ff" opacity=".32"/>
+    <circle cx="438" cy="428" r="92" fill="#8a5cff" opacity=".45"/>
+    <circle cx="76" cy="430" r="58" fill="#ffd66b" opacity=".26"/>
+    <circle cx="268" cy="24" r="34" fill="#ffffff" opacity=".10"/>
+  </g>
+  <rect x="6" y="6" width="500" height="500" rx="107" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="12"/>
+  <path d="M166 198C166 130 224 94 282 110C344 128 366 208 318 256C290 284 256 292 256 338" fill="none" stroke="#07043a" stroke-opacity=".5" stroke-width="64" stroke-linecap="round" transform="translate(0,10)"/>
+  <path d="M166 198C166 130 224 94 282 110C344 128 366 208 318 256C290 284 256 292 256 338" fill="none" stroke="url(#q)" stroke-width="58" stroke-linecap="round" filter="url(#glow)"/>
+  <circle cx="256" cy="400" r="32" fill="url(#q)" filter="url(#glow)"/>
+</svg>

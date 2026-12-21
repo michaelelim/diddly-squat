@@ -924,11 +924,12 @@ function modalHtml(snap) {
   const answer = r.correct && r.answer
     ? `<div class="modal-answer">The correct answer is <strong>${esc(r.answer)}</strong></div>`
     : ''
-  return `<div class="modal" role="alert"><div class="modal-content"><div class="modal-text">${text}</div>${answer}</div></div>`
+  return `<div class="modal" role="alert"><div class="modal-content ${r.correct ? 'is-correct' : 'is-wrong'}"><div class="modal-text">${text}</div>${answer}</div></div>`
 }
 
 function splashHtml() {
   return `<div class="App splash-screen">
+    <div class="eyebrow">Limbo Productions presents</div>
     <img class="logo-image animate__animated animate__fadeIn" src="assets/logo/LimboStudios.png" alt="Limbo Productions logo">
     <button class="button2 coolBeans" data-action="start-splash">Click to start</button>
   </div>`
@@ -937,7 +938,8 @@ function splashHtml() {
 function titleHtml() {
   return `<div class="App title-screen">
     <div class="title">
-      <h1 class="animate__animated animate__tada title__title">You Don't Know Diddly Squat</h1>
+      <div class="hero-eyebrow">Phone party quiz · up to 20 players</div>
+      <h1 class="animate__animated animate__fadeIn title__title">You Don't Know Diddly Squat</h1>
       <h3 class="title__sub">A multiplayer quiz show for the whole family!</h3>
       <button class="button coolBeans" data-action="to-menu">Let's Go!</button>
     </div>
@@ -945,37 +947,65 @@ function titleHtml() {
 }
 
 function menuHtml() {
-  return `<div class="App menu-screen">
-    <div class="menu__wrapper">
-      <h1 class="animate__animated animate__backInDown menu__top">You Don't Know Diddly Squat</h1>
+  return `<div class="App menu-screen home-screen">
+    <div class="home-grid">
+      <div class="menu__wrapper">
+        <div class="hero-eyebrow">Phone party quiz · up to 20 players</div>
+        <h1 class="menu__top">You Don't Know <span class="accent">Diddly Squat</span></h1>
+        <p class="hero-lede">A multiplayer quiz show for the whole family. Host on any screen, join with a room code or QR on your phone.</p>
+        <div class="steps">
+          <div><b>1</b> Host or join from any screen</div>
+          <div><b>2</b> Warm-Up, Double Points, Final Showdown</div>
+          <div><b>3</b> Pick the right answer to score</div>
+          <div><b>4</b> Highest score wins the show</div>
+        </div>
+      </div>
+      <div class="home-panel panel">
+        <button class="button coolBeans button__host" data-action="menu-host">Host a Game</button>
+        <button class="button coolBeans button__join-room" data-action="menu-join">Join a Game</button>
+        <p class="hint">No app needed. Host on a laptop or TV, play on your phone.</p>
+      </div>
     </div>
-    <button class="button coolBeans button__host" data-action="menu-host">Host a Game</button>
-    <button class="button coolBeans button__join-room" data-action="menu-join">Join a Game</button>
   </div>`
 }
 
 function hostFormHtml() {
-  return `<div class="App form-screen host-screen">
+  return `<div class="App form-screen home-screen host-screen">
     <button class="back-link" data-action="back-menu">&larr; Back</button>
-    <h1 class="animate__animated animate__lightSpeedInRight screen__title">Host Settings</h1>
-    <label class="form-label" for="name-input">Enter your name:</label>
-    <input id="name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Host" value="${esc(loadName())}">
-    <p class="hint">A room code and QR will be created for you.</p>
-    <button class="button coolBeans" data-action="create-room">Create Room</button>
+    <div class="form-grid">
+      <div class="form-hero">
+        <div class="hero-eyebrow">Running the game?</div>
+        <h1 class="animate__animated animate__fadeIn screen__title">Host Settings</h1>
+        <p class="hero-lede">A room code and QR will be created for you.</p>
+      </div>
+      <div class="form-panel panel">
+        <label class="form-label" for="name-input">Enter your name:</label>
+        <input id="name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Host" value="${esc(loadName())}">
+        <button class="button coolBeans" data-action="create-room">Create Room</button>
+      </div>
+    </div>
   </div>`
 }
 
 function joinFormHtml() {
-  return `<div class="App form-screen join-form">
+  return `<div class="App form-screen home-screen join-form">
     <button class="back-link" data-action="back-menu">&larr; Back</button>
-    <h1 class="animate__animated animate__lightSpeedInLeft screen__title">Join a Room</h1>
-    <label class="form-label" for="name-input">Enter your name:</label>
-    <input id="name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Guest" value="${esc(loadName())}">
-    <label class="form-label" for="code-input">Enter the room code:</label>
-    <input id="code-input" class="text-input code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="ABCDEF" value="${esc(pendingRoom || '')}">
-    <div class="form-actions">
-      <button class="button coolBeans" data-action="join-room">Join Room</button>
-      <button class="button coolBeans secondary" data-action="scan-qr">Scan QR</button>
+    <div class="form-grid">
+      <div class="form-hero">
+        <div class="hero-eyebrow">Got a room code?</div>
+        <h1 class="animate__animated animate__fadeIn screen__title">Join a Room</h1>
+        <p class="hero-lede">No app needed. Point your camera at the host's screen or type the room code to jump in.</p>
+      </div>
+      <div class="form-panel panel">
+        <label class="form-label" for="name-input">Enter your name:</label>
+        <input id="name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Guest" value="${esc(loadName())}">
+        <label class="form-label" for="code-input">Enter the room code:</label>
+        <input id="code-input" class="text-input code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="ABCDEF" value="${esc(pendingRoom || '')}">
+        <div class="form-actions">
+          <button class="button coolBeans" data-action="join-room">Join Room</button>
+          <button class="button coolBeans secondary" data-action="scan-qr">Scan QR</button>
+        </div>
+      </div>
     </div>
   </div>`
 }
@@ -1118,28 +1148,37 @@ function playerLobbyHtml(snap) {
 function connectingHtml() {
   return `<div class="App connect-screen">
     ${topbarHtml(session.code, false)}
-    <h1 class="screen__title">Joining room...</h1>
-    <div class="lobby-code">${esc(session.code)}</div>
-    <p class="hint">${session.joinSlow
-      ? 'Still trying to reach the host. Make sure the host tab is open and the code is right.'
-      : 'Looking for the host...'}</p>
-    <button class="button coolBeans" data-action="leave">Cancel</button>
+    <div class="panel message-card">
+      <div class="eyebrow">Joining room</div>
+      <h1 class="screen__title">Joining room...</h1>
+      <div class="lobby-code">${esc(session.code)}</div>
+      <p class="hint">${session.joinSlow
+        ? 'Still trying to reach the host. Make sure the host tab is open and the code is right.'
+        : 'Looking for the host...'}</p>
+      <button class="button coolBeans" data-action="leave">Cancel</button>
+    </div>
   </div>`
 }
 
 function hostGoneHtml() {
   return `<div class="App connect-screen">
-    <h1 class="screen__title">Host left</h1>
-    <p class="hint">This session has ended.</p>
-    <button class="button coolBeans" data-action="leave">Back to Menu</button>
+    <div class="panel message-card">
+      <div class="eyebrow">Session ended</div>
+      <h1 class="screen__title">Host left</h1>
+      <p class="hint">This session has ended.</p>
+      <button class="button coolBeans" data-action="leave">Back to Menu</button>
+    </div>
   </div>`
 }
 
 function fullHtml() {
   return `<div class="App connect-screen">
-    <h1 class="screen__title">This room is full</h1>
-    <p class="hint">This room already has ${MAX_PLAYERS} players.</p>
-    <button class="button coolBeans" data-action="leave">Back to Menu</button>
+    <div class="panel message-card">
+      <div class="eyebrow">Room full</div>
+      <h1 class="screen__title">This room is full</h1>
+      <p class="hint">This room already has ${MAX_PLAYERS} players.</p>
+      <button class="button coolBeans" data-action="leave">Back to Menu</button>
+    </div>
   </div>`
 }
 
