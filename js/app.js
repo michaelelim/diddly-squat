@@ -6,7 +6,12 @@ import { genCode, genId, openRoom, roomUrl, parseJoinPayload, clampBroker } from
 /* constants                                                           */
 /* ------------------------------------------------------------------ */
 
-const ROUNDS = 10
+const ROUND_PLAN = [
+  { name: 'Warm-Up', count: 5, correct: 100, wrong: -75, final: false },
+  { name: 'Double Points', count: 5, correct: 200, wrong: -150, final: false },
+  { name: 'Final Showdown', count: 3, correct: 300, wrong: -225, final: true }
+]
+const ROUNDS = ROUND_PLAN.reduce((total, round) => total + round.count, 0)
 const MAX_PLAYERS = 20
 const SNAP_MS = 200
 const HEARTBEAT_MS = 900
@@ -90,11 +95,30 @@ function savePlayerRecord(code, name, id) {
 }
 
 function pickDeck() {
-  const pool = shuffle(QUESTIONS.slice()).slice(0, Math.min(ROUNDS, QUESTIONS.length))
-  return pool.map(item => {
-    const choices = shuffle([item.correct, ...item.wrong])
-    return { q: item.q, choices, correct: choices.indexOf(item.correct) }
+  const pool = shuffle(QUESTIONS.slice())
+  const deck = []
+  let poolIndex = 0
+  ROUND_PLAN.forEach((round, roundIndex) => {
+    for (let i = 0; i < round.count; i++) {
+      const item = pool[poolIndex % pool.length]
+      poolIndex++
+      const choices = shuffle([item.correct, ...item.wrong])
+      deck.push({
+        q: item.q,
+        choices,
+        correct: choices.indexOf(item.correct),
+        roundIndex,
+        roundName: round.name,
+        roundNumber: roundIndex + 1,
+        roundQuestion: i + 1,
+        roundCount: round.count,
+        correctPoints: round.correct,
+        wrongPoints: round.wrong,
+        isFinal: !!round.final
+      })
+    }
   })
+  return deck
 }
 
 /* ------------------------------------------------------------------ */
@@ -312,6 +336,8 @@ function snapshotFor() {
   const now = Date.now()
   const inRound = st.phase === 'qIntro' || st.phase === 'question' || st.phase === 'reveal'
   const cur = inRound ? st.questions[st.qIndex] : null
+  const last = st.questions[Math.min(st.qIndex, st.questions.length - 1)] || null
+  const roundInfo = cur || last
   const players = Object.values(st.players)
     .sort((a, b) => a.joinedAt - b.joinedAt)
     .map(p => ({ id: p.id, name: p.name, score: p.score, connected: !!p.connected }))
@@ -322,6 +348,14 @@ function snapshotFor() {
     players,
     questionNumber: st.qIndex + 1,
     totalQuestions: st.roundCount,
+    roundNumber: roundInfo ? roundInfo.roundNumber : 1,
+    roundName: roundInfo ? roundInfo.roundName : ROUND_PLAN[0].name,
+    totalRounds: ROUND_PLAN.length,
+    roundQuestionNumber: roundInfo ? roundInfo.roundQuestion : 1,
+    roundQuestionCount: roundInfo ? roundInfo.roundCount : ROUND_PLAN[0].count,
+    isFinalRound: !!(roundInfo && roundInfo.isFinal),
+    correctPoints: roundInfo ? roundInfo.correctPoints : ROUND_PLAN[0].correct,
+    wrongPoints: roundInfo ? roundInfo.wrongPoints : ROUND_PLAN[0].wrong,
     question: cur && st.phase !== 'qIntro' ? { q: cur.q, choices: cur.choices.slice() } : null,
     removed: st.removed.slice(),
     reveal: st.reveal && st.phase === 'reveal'
@@ -360,12 +394,12 @@ function applyAnswer(playerId, choice) {
   const q = st.questions[st.qIndex]
   if (!q) return
   if (choice === q.correct) {
-    p.score += 100
-    st.reveal = { name: p.name, correct: true, delta: 100 }
+    p.score += q.correctPoints
+    st.reveal = { name: p.name, correct: true, delta: q.correctPoints }
   } else {
-    p.score -= 75
+    p.score += q.wrongPoints
     st.removed[choice] = true
-    st.reveal = { name: p.name, correct: false, delta: -75 }
+    st.reveal = { name: p.name, correct: false, delta: q.wrongPoints }
   }
   st.phase = 'reveal'
   st.phaseEndsAt = Date.now() + REVEAL_MS
@@ -911,6 +945,7 @@ function instructionsHtml(snap, isHost) {
       </div>
       <div class="instructions__wrapper-question">
         <div class="instructions__question">It's a multiple choice quiz show! Pick correct answers, get points!</div>
+        <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points!</div>
         <div class="question__answer-wrapper sample"><div class="question__letter">A:</div><div class="question__answer-text">Ah. I see...</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">B:</div><div class="question__answer-text">Ingenious.</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">C:</div><div class="question__answer-text">What a concept!</div></div>
@@ -925,23 +960,32 @@ function instructionsHtml(snap, isHost) {
 }
 
 function qIntroHtml(snap, isHost) {
-  return `<div class="App intro-screen">
+  const kicker = snap.isFinalRound
+    ? 'Final Round'
+    : `Round ${snap.roundNumber} of ${snap.totalRounds}`
+  const roundLine = `${snap.roundName} · +${snap.correctPoints} correct · ${snap.wrongPoints} wrong`
+  return `<div class="App intro-screen${snap.isFinalRound ? ' final-round' : ''}">
     ${topbarHtml(snap.code, isHost)}
     ${playersHtml(snap.players)}
     <div class="question-intro">
+      <div class="round-kicker${snap.isFinalRound ? ' final' : ''}">${kicker}</div>
       <h1 class="animate__animated animate__jackInTheBox question-intro__title">Question ${snap.questionNumber}</h1>
+      <div class="round-line">${esc(roundLine)}</div>
     </div>
   </div>`
 }
 
 function gameScreenHtml(snap, isHost) {
   const q = snap.question
-  return `<div class="App game-screen">
+  const roundLabel = snap.isFinalRound
+    ? `Final Round: ${snap.roundName}`
+    : `Round ${snap.roundNumber}: ${snap.roundName}`
+  return `<div class="App game-screen${snap.isFinalRound ? ' final-round' : ''}">
     ${topbarHtml(snap.code, isHost)}
     ${playersHtml(snap.players)}
     <div class="question__wrapper">
       ${q ? `
-        <div class="question-number">Question ${snap.questionNumber} of ${snap.totalQuestions}</div>
+        <div class="question-number"><span class="round-chip${snap.isFinalRound ? ' final' : ''}">${esc(roundLabel)}</span> Question ${snap.questionNumber} of ${snap.totalQuestions} · +${snap.correctPoints} / ${snap.wrongPoints}</div>
         <span class="question">${esc(q.q)}</span>
         ${answerButtonsHtml(snap, snap.phase === 'question')}
       ` : '<p class="hint">Get ready...</p>'}

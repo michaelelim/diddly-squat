@@ -2,7 +2,9 @@
 // Each question has one correct answer and three wrong answers.
 // The host keeps the correct index private and only sends shuffled choices to phones.
 
-export const QUESTIONS = [
+import { EXTRA_QUESTIONS } from './questions-extra.js'
+
+const CORE_QUESTIONS = [
   { q: 'Which planet is known as the Red Planet?', correct: 'Mars', wrong: ['Venus', 'Jupiter', 'Mercury'] },
   { q: 'How many legs does a spider have?', correct: '8', wrong: ['6', '10', '12'] },
   { q: 'What is the capital of France?', correct: 'Paris', wrong: ['Lyon', 'Marseille', 'Nice'] },
@@ -44,3 +46,5 @@ export const QUESTIONS = [
   { q: 'How many wheels does a tricycle have?', correct: '3', wrong: ['2', '4', '5'] },
   { q: 'Which organ pumps blood around the body?', correct: 'Heart', wrong: ['Lungs', 'Liver', 'Brain'] }
 ]
+
+export const QUESTIONS = [...CORE_QUESTIONS, ...EXTRA_QUESTIONS]

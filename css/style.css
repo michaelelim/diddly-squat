@@ -525,6 +525,13 @@ button, input { font-family: inherit; }
   margin-bottom: 4px;
 }
 
+.instructions__rounds {
+  font-size: clamp(14px, 2.2vmin, 20px);
+  text-align: left;
+  opacity: .88;
+  margin: 2px 0 6px;
+}
+
 .question__answer-wrapper.sample { cursor: default; }
 .question__answer-wrapper.sample:hover { transform: none; background: #310872; }
 .question__answer-wrapper.sample::after { display: none; }
@@ -544,11 +551,49 @@ button, input { font-family: inherit; }
   min-height: 45vh;
 }
 
+.question-intro {
+  flex-direction: column;
+  gap: 6px;
+}
+
 .question-intro__title {
   font-family: 'Titillium Web', sans-serif;
   font-size: clamp(52px, 13vmin, 140px);
   font-weight: 600;
   margin: 0;
+}
+
+.round-kicker {
+  font-family: 'Amaranth', sans-serif;
+  font-size: clamp(22px, 4vmin, 44px);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: #ffd66b;
+  margin-top: 4vh;
+}
+
+.round-kicker.final {
+  text-shadow: 0 0 24px rgba(255, 214, 107, .6);
+}
+
+.round-line {
+  font-size: clamp(15px, 2.4vmin, 24px);
+  opacity: .85;
+  font-weight: 500;
+}
+
+.final-round .question-intro__title {
+  color: #ffd66b;
+  text-shadow: 0 0 30px rgba(255, 214, 107, .35);
+}
+
+.final-round .question__answer-wrapper:not(.sample) {
+  background-color: #5a1266;
+}
+
+.final-round .question__answer-wrapper:hover:not(:disabled):not(.sample) {
+  background-color: #721687;
 }
 
 /* ---------- game board ---------- */
@@ -570,11 +615,27 @@ button, input { font-family: inherit; }
 }
 
 .question-number {
-  font-size: clamp(13px, 1.9vmin, 18px);
+  font-size: clamp(12px, 1.8vmin, 17px);
   font-weight: 600;
-  opacity: .75;
-  letter-spacing: .05em;
-  margin-bottom: 2px;
+  letter-spacing: .03em;
+  margin-bottom: 3px;
+  max-width: 1000px;
+  opacity: .9;
+}
+
+.round-chip {
+  display: inline-block;
+  background: rgba(255, 255, 255, .15);
+  border-radius: 999px;
+  padding: 2px 10px;
+  margin-right: 6px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.round-chip.final {
+  background: #ffd66b;
+  color: #2a0a2e;
 }
 
 .question {
