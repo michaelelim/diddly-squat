@@ -1,7 +1,7 @@
 import qrcode from '../vendor/qrcode.mjs'
 import { QUESTIONS } from './questions.js'
 import { genCode, genId, openRoom, roomUrl, parseJoinPayload, clampBroker } from './net.js'
-import { playMusic, playSfx, stopMusic, isMuted, setMuted, unlockAudio } from './audio.js'
+import { playMusic, playSfx, playVoice, stopMusic, isMuted, setMuted, unlockAudio } from './audio.js'
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -40,7 +40,17 @@ let pendingRoom = ''
 let lastRenderKey = ''
 let wakeLock = null
 let scan = { active: false, stream: null, raf: 0, last: 0, onKey: null }
+let voiceCueTimer = null
 const ui = { toastTimer: null }
+
+function cueVoice(id, delay = 0) {
+  if (voiceCueTimer) { clearTimeout(voiceCueTimer); voiceCueTimer = null }
+  if (!delay) { playVoice(id); return }
+  voiceCueTimer = setTimeout(() => {
+    voiceCueTimer = null
+    if (session && session.role === 'host') playVoice(id)
+  }, delay)
+}
 
 /* ------------------------------------------------------------------ */
 /* small helpers                                                       */
@@ -437,7 +447,8 @@ function finishGame() {
   st.phaseEndsAt = 0
   st.reveal = null
   stopMusic()
-  playSfx('sfx-winner')
+  playSfx('sfx-winner', 0.4)
+  cueVoice('voice-winner', 150)
   broadcast(true)
 }
 
@@ -450,7 +461,8 @@ function advanceRound() {
     st.phase = 'recap'
     st.reveal = null
     st.phaseEndsAt = 0
-    playSfx('sfx-round-advance')
+    playSfx('sfx-round-advance', 0.4)
+    cueVoice('voice-recap')
     broadcast(true)
     return
   }
@@ -462,7 +474,8 @@ function advanceRound() {
   const nextQ = st.questions[next]
   if (nextQ && nextQ.isFinal && nextQ.roundQuestion === 1) {
     playMusic('music-final')
-    playSfx('sfx-final-start')
+    playSfx('sfx-final-start', 0.4)
+    cueVoice('voice-final-round')
   } else {
     playSfx('sfx-round-advance')
   }
@@ -483,7 +496,10 @@ function hostStartNextRound() {
   const nextQ = st.questions[next]
   if (nextQ && nextQ.isFinal) {
     playMusic('music-final')
-    playSfx('sfx-final-start')
+    playSfx('sfx-final-start', 0.4)
+    cueVoice('voice-final-round')
+  } else {
+    cueVoice('voice-round-2')
   }
   broadcast(true)
 }
@@ -633,6 +649,7 @@ function createRoom() {
   requestWakeLock()
   unlockAudio()
   playMusic('music-lobby')
+  cueVoice('voice-welcome')
   lastRenderKey = ''
   session.snap = snapshotFor()
   render()
@@ -660,7 +677,8 @@ function hostStartPlay() {
   st.phase = 'qIntro'
   st.phaseEndsAt = Date.now() + Q_INTRO_MS
   playMusic('music-main')
-  playSfx('sfx-start-riser')
+  playSfx('sfx-start-riser', 0.35)
+  cueVoice('voice-round-1', 600)
   broadcast(true)
 }
 
@@ -680,6 +698,7 @@ function hostNewGame() {
   st.phase = 'lobby'
   st.phaseEndsAt = 0
   playMusic('music-lobby')
+  cueVoice('voice-welcome')
   broadcast(true)
 }
 
@@ -846,6 +865,7 @@ function leaveRoom() {
     }
   } catch (e) {}
   if (hostTimer) { clearInterval(hostTimer); hostTimer = null }
+  if (voiceCueTimer) { clearTimeout(voiceCueTimer); voiceCueTimer = null }
   if (old.role === 'player') {
     if (old.retry) clearInterval(old.retry)
     if (old.ping) clearInterval(old.ping)

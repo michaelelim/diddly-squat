@@ -20,7 +20,7 @@ Open `http://localhost:8099` in a browser. A phone on the same network can use y
 
 ## Audio
 
-Host-only modern EDM music and sound effects live in `audio/` with `audio/manifest.json`. Lobby, main game and final round each have their own loop, plus effects for start, correct, wrong, eliminated choice, round advance, final fanfare and winner. Phones stay quiet. Hosts can mute with the Sound on/off button in the top bar.
+Host-only modern EDM music, sound effects and game-show announcer voice lines live in `audio/` with `audio/manifest.json`. Lobby, main game and final round each have their own loop, plus effects for start, start/correct/wrong, eliminated choice, round advance, final fanfare and winner. Announcer lines cue the welcome, Round 1, Round 2, Final Showdown, score recap and winner, ducking the music while they speak. Phones stay quiet. Hosts can mute with the Sound on/off button in the top bar.
 
 ## Files
 
