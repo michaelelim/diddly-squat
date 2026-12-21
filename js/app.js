@@ -1,6 +1,7 @@
 import qrcode from '../vendor/qrcode.mjs'
 import { QUESTIONS } from './questions.js'
 import { genCode, genId, openRoom, roomUrl, parseJoinPayload, clampBroker } from './net.js'
+import { playMusic, playSfx, stopMusic, isMuted, setMuted, unlockAudio } from './audio.js'
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -396,10 +397,12 @@ function applyAnswer(playerId, choice) {
   if (choice === q.correct) {
     p.score += q.correctPoints
     st.reveal = { name: p.name, correct: true, delta: q.correctPoints }
+    playSfx('sfx-correct')
   } else {
     p.score += q.wrongPoints
     st.removed[choice] = true
     st.reveal = { name: p.name, correct: false, delta: q.wrongPoints }
+    playSfx('sfx-wrong')
   }
   st.phase = 'reveal'
   st.phaseEndsAt = Date.now() + REVEAL_MS
@@ -418,6 +421,8 @@ function finishGame() {
   st.phase = 'winner'
   st.phaseEndsAt = 0
   st.reveal = null
+  stopMusic()
+  playSfx('sfx-winner')
   broadcast(true)
 }
 
@@ -430,6 +435,13 @@ function advanceRound() {
   st.reveal = null
   st.phase = 'qIntro'
   st.phaseEndsAt = Date.now() + Q_INTRO_MS
+  const nextQ = st.questions[next]
+  if (nextQ && nextQ.isFinal && nextQ.roundQuestion === 1) {
+    playMusic('music-final')
+    playSfx('sfx-final-start')
+  } else {
+    playSfx('sfx-round-advance')
+  }
   broadcast(true)
 }
 
@@ -451,6 +463,7 @@ function hostTick() {
       st.phase = 'question'
       st.reveal = null
       st.phaseEndsAt = 0
+      playSfx('sfx-eliminated')
       broadcast(true)
     }
   }
@@ -575,6 +588,8 @@ function createRoom() {
   hostTimer = setInterval(hostTick, 100)
   history.replaceState(null, '', '?room=' + code + '&b=0')
   requestWakeLock()
+  unlockAudio()
+  playMusic('music-lobby')
   lastRenderKey = ''
   session.snap = snapshotFor()
   render()
@@ -601,6 +616,8 @@ function hostStartPlay() {
   st.winnerScore = 0
   st.phase = 'qIntro'
   st.phaseEndsAt = Date.now() + Q_INTRO_MS
+  playMusic('music-main')
+  playSfx('sfx-start-riser')
   broadcast(true)
 }
 
@@ -619,6 +636,7 @@ function hostNewGame() {
   st.winnerScore = 0
   st.phase = 'lobby'
   st.phaseEndsAt = 0
+  playMusic('music-lobby')
   broadcast(true)
 }
 
@@ -792,6 +810,7 @@ function leaveRoom() {
     try { localStorage.removeItem(playerKey(old.code)) } catch (e) {}
   }
   releaseWakeLock()
+  stopMusic()
   closeScanner()
   removeQrOverlay()
   session = null
@@ -823,6 +842,7 @@ function topbarHtml(code, isHost) {
   return `<div class="topbar">
     <div class="room-badge">Room code: <strong>${esc(code)}</strong></div>
     <div class="topbar-actions">
+      ${isHost ? `<button class="btn-ghost" data-action="toggle-sound">${isMuted() ? 'Sound off' : 'Sound on'}</button>` : ''}
       ${isHost ? '<button class="btn-ghost" data-action="copy-link">Copy link</button>' : ''}
       <button class="btn-ghost" data-action="leave">Leave</button>
     </div>
@@ -1170,6 +1190,11 @@ function handleAction(action, el) {
       showQrFull(); break
     case 'copy-link':
       copyLink(); break
+    case 'toggle-sound':
+      setMuted(!isMuted())
+      lastRenderKey = ''
+      render()
+      break
     case 'everyone-here':
       hostEveryoneHere(); break
     case 'start-play':

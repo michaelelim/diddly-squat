@@ -17,11 +17,17 @@ python3 -m http.server 8099
 
 Open `http://localhost:8099` in a browser. A phone on the same network can use your computer's LAN address, or open the live GitHub Pages URL.
 
+## Audio
+
+Host-only modern EDM music and sound effects live in `audio/` with `audio/manifest.json`. Lobby, main game and final round each have their own loop, plus effects for start, correct, wrong, eliminated choice, round advance, final fanfare and winner. Phones stay quiet. Hosts can mute with the Sound on/off button in the top bar.
+
 ## Files
 
 - `index.html`, `css/style.css`, `js/app.js` - the app
 - `js/net.js` - MQTT transport, room codes, join URL parsing
-- `js/questions.js` - bundled question bank
+- `js/questions.js`, `js/questions-extra.js` - bundled 215-question bank
+- `js/audio.js` - host-only music and sound effects
+- `audio/` - EDM music loops, sound effects and manifest
 - `vendor/` - MQTT client, QR generator, QR scanner, Animate.css
 - `assets/` - local fonts, logo and favicon
 
