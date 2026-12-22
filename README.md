@@ -5,10 +5,12 @@ A multiplayer quiz show for the whole family, rebuilt from the 2020 React capsto
 - Host on a laptop, tablet, or phone. The host browser owns the game state.
 - Players join with a 6-character room code, a link, or by scanning the lobby QR code.
 - Phones talk through a public MQTT relay over secure WebSockets. No accounts, no install, no server.
-- Old look and rules: indigo background, bokeh blobs, Amaranth and Titillium Web fonts, A-D answer buttons, wrong choices get removed.
+- Modern Mafia/Acrobattle-inspired UI on the indigo bokeh background, with local Outfit font and chunky answer buttons.
 - Three rounds per game: Warm-Up (5 questions, +100 / -75), Double Points (5 questions, +200 / -150), and Final Showdown (3 questions, +300 / -225).
-- A score recap shows between rounds, and a correct answer reveals the right choice in the modal and answer grid.
-- 215 questions in the bundled bank; each game randomly picks 13.
+- A wrong answer removes that choice and locks that player out for the rest of the question. A correct answer gets a double-length reveal and shows the right choice in the modal and answer grid.
+- A score recap shows between rounds.
+- Everyone gets one Sucker lollipop per game: force another player to answer; if they are wrong, the sucker takes the points they lost.
+- 315 questions in the bundled bank; each game randomly picks 13.
 
 ## Run locally
 
@@ -26,7 +28,7 @@ Host-only modern EDM music, sound effects and game-show announcer voice lines li
 
 - `index.html`, `css/style.css`, `js/app.js` - the app
 - `js/net.js` - MQTT transport, room codes, join URL parsing
-- `js/questions.js`, `js/questions-extra.js` - bundled 215-question bank
+- `js/questions.js`, `js/questions-extra.js`, `js/questions-more.js` - bundled 315-question bank
 - `js/audio.js` - host-only music and sound effects
 - `audio/` - EDM music loops, sound effects and manifest
 - `vendor/` - MQTT client, QR generator, QR scanner, Animate.css

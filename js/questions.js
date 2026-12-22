@@ -3,6 +3,7 @@
 // The host keeps the correct index private and only sends shuffled choices to phones.
 
 import { EXTRA_QUESTIONS } from './questions-extra.js'
+import { MORE_QUESTIONS } from './questions-more.js'
 
 const CORE_QUESTIONS = [
   { q: 'Which planet is known as the Red Planet?', correct: 'Mars', wrong: ['Venus', 'Jupiter', 'Mercury'] },
@@ -47,4 +48,4 @@ const CORE_QUESTIONS = [
   { q: 'Which organ pumps blood around the body?', correct: 'Heart', wrong: ['Lungs', 'Liver', 'Brain'] }
 ]
 
-export const QUESTIONS = [...CORE_QUESTIONS, ...EXTRA_QUESTIONS]
+export const QUESTIONS = [...CORE_QUESTIONS, ...EXTRA_QUESTIONS, ...MORE_QUESTIONS]

@@ -22,6 +22,7 @@ const HOST_STALE_MS = 30000
 const NUDGE_MS = 8000
 const Q_INTRO_MS = 1500
 const REVEAL_MS = 2000
+const CORRECT_REVEAL_MS = REVEAL_MS * 2
 const NAME_KEY = 'diddly-name'
 const PLAYER_KEY_PREFIX = 'diddly-player-'
 const LETTERS = ['A', 'B', 'C', 'D']
@@ -41,6 +42,7 @@ let lastRenderKey = ''
 let wakeLock = null
 let scan = { active: false, stream: null, raf: 0, last: 0, onKey: null }
 let voiceCueTimer = null
+let suckerPickerOpen = false
 const ui = { toastTimer: null }
 
 function cueVoice(id, delay = 0) {
@@ -330,7 +332,7 @@ function createInitialState(code, hostId, hostName) {
   const deck = pickDeck()
   const players = {}
   players[hostId] = {
-    id: hostId, name: hostName, score: 0, connected: true, lastSeen: now, joinedAt: now
+    id: hostId, name: hostName, score: 0, connected: true, lastSeen: now, joinedAt: now, suckerUsed: false
   }
   return {
     code,
@@ -341,6 +343,8 @@ function createInitialState(code, hostId, hostName) {
     roundCount: deck.length,
     qIndex: 0,
     removed: [false, false, false, false],
+    wrongPlayers: [],
+    sucker: null,
     reveal: null,
     phaseEndsAt: 0,
     winnerId: null,
@@ -360,7 +364,7 @@ function snapshotFor() {
   const nextQ = st.questions[st.qIndex + 1] || null
   const players = Object.values(st.players)
     .sort((a, b) => a.joinedAt - b.joinedAt)
-    .map(p => ({ id: p.id, name: p.name, score: p.score, connected: !!p.connected }))
+    .map(p => ({ id: p.id, name: p.name, score: p.score, connected: !!p.connected, suckerUsed: !!p.suckerUsed }))
   return {
     code: st.code,
     hostId: st.hostId,
@@ -383,12 +387,16 @@ function snapshotFor() {
     nextWrongPoints: nextQ ? nextQ.wrongPoints : null,
     question: cur && st.phase !== 'qIntro' ? { q: cur.q, choices: cur.choices.slice() } : null,
     removed: st.removed.slice(),
+    wrongPlayers: (st.wrongPlayers || []).slice(),
+    sucker: st.sucker ? { byId: st.sucker.byId, byName: st.sucker.byName, targetId: st.sucker.targetId, targetName: st.sucker.targetName } : null,
     reveal: st.reveal && st.phase === 'reveal'
       ? {
           name: st.reveal.name,
           correct: st.reveal.correct,
           delta: st.reveal.delta,
           answer: st.reveal.correct ? (st.reveal.answer || null) : null,
+          sucker: st.reveal.sucker || null,
+          steal: st.reveal.steal || null,
           remainingMs: Math.max(0, (st.phaseEndsAt || now) - now)
         }
       : null,
@@ -410,27 +418,62 @@ function broadcast(force = false) {
   render()
 }
 
+function allPlayersDone(st) {
+  const list = Object.values(st.players)
+  if (!list.length) return false
+  return list.every(p => st.wrongPlayers.includes(p.id) || (p.id !== st.hostId && p.connected === false))
+}
+
+function hostUseSucker(byId, targetId) {
+  if (!session || session.role !== 'host' || !session.state) return
+  const st = session.state
+  if (st.phase !== 'question' || st.sucker) return
+  const by = st.players[byId]
+  const target = st.players[targetId]
+  if (!by || !target || byId === targetId) return
+  if (by.suckerUsed || st.wrongPlayers.includes(byId) || st.wrongPlayers.includes(targetId)) return
+  if (target.connected === false) return
+  by.suckerUsed = true
+  st.sucker = { byId, byName: by.name, targetId, targetName: target.name }
+  playSfx('sfx-tick')
+  broadcast(true)
+}
+
 function applyAnswer(playerId, choice) {
   const st = session.state
   if (!st || st.phase !== 'question') return
   const p = st.players[playerId]
   if (!p) return
+  if (st.sucker && st.sucker.targetId !== playerId) return
+  if (st.wrongPlayers.includes(playerId)) return
   if (!Number.isInteger(choice) || choice < 0 || choice >= 4) return
   if (st.removed[choice]) return
   const q = st.questions[st.qIndex]
   if (!q) return
+  const sucker = st.sucker
+  const suckerInfo = sucker ? { byId: sucker.byId, byName: sucker.byName, targetId: sucker.targetId, targetName: sucker.targetName } : null
   if (choice === q.correct) {
     p.score += q.correctPoints
-    st.reveal = { name: p.name, correct: true, delta: q.correctPoints, answer: q.choices[q.correct] }
+    st.reveal = { name: p.name, correct: true, delta: q.correctPoints, answer: q.choices[q.correct], sucker: suckerInfo, steal: null }
     playSfx('sfx-correct')
   } else {
     p.score += q.wrongPoints
+    st.wrongPlayers.push(playerId)
     st.removed[choice] = true
-    st.reveal = { name: p.name, correct: false, delta: q.wrongPoints }
+    let steal = null
+    if (sucker) {
+      const by = st.players[sucker.byId]
+      if (by) {
+        by.score += Math.abs(q.wrongPoints)
+        steal = { name: by.name, delta: Math.abs(q.wrongPoints) }
+      }
+    }
+    st.reveal = { name: p.name, correct: false, delta: q.wrongPoints, sucker: suckerInfo, steal }
     playSfx('sfx-wrong')
   }
+  st.sucker = null
   st.phase = 'reveal'
-  st.phaseEndsAt = Date.now() + REVEAL_MS
+  st.phaseEndsAt = Date.now() + (choice === q.correct ? CORRECT_REVEAL_MS : REVEAL_MS)
   broadcast(true)
 }
 
@@ -446,6 +489,8 @@ function finishGame() {
   st.phase = 'winner'
   st.phaseEndsAt = 0
   st.reveal = null
+  st.sucker = null
+  st.wrongPlayers = []
   stopMusic()
   playSfx('sfx-winner', 0.4)
   cueVoice('voice-winner', 150)
@@ -460,6 +505,8 @@ function advanceRound() {
   if (finishedQ && finishedQ.roundQuestion >= finishedQ.roundCount) {
     st.phase = 'recap'
     st.reveal = null
+    st.sucker = null
+    st.wrongPlayers = []
     st.phaseEndsAt = 0
     playSfx('sfx-round-advance', 0.4)
     cueVoice('voice-recap')
@@ -469,6 +516,8 @@ function advanceRound() {
   st.qIndex = next
   st.removed = [false, false, false, false]
   st.reveal = null
+  st.sucker = null
+  st.wrongPlayers = []
   st.phase = 'qIntro'
   st.phaseEndsAt = Date.now() + Q_INTRO_MS
   const nextQ = st.questions[next]
@@ -491,6 +540,8 @@ function hostStartNextRound() {
   st.qIndex = next
   st.removed = [false, false, false, false]
   st.reveal = null
+  st.sucker = null
+  st.wrongPlayers = []
   st.phase = 'qIntro'
   st.phaseEndsAt = Date.now() + Q_INTRO_MS
   const nextQ = st.questions[next]
@@ -509,6 +560,10 @@ function hostTick() {
   const st = session.state
   const now = Date.now()
 
+  if (st.phase === 'question' && allPlayersDone(st)) {
+    advanceRound()
+    return
+  }
   if (st.phase === 'qIntro' && st.phaseEndsAt && now >= st.phaseEndsAt) {
     st.phase = 'question'
     st.phaseEndsAt = 0
@@ -516,7 +571,7 @@ function hostTick() {
   } else if (st.phase === 'reveal' && st.phaseEndsAt && now >= st.phaseEndsAt) {
     if (st.reveal && st.reveal.correct) {
       advanceRound()
-    } else if (st.removed.every(Boolean)) {
+    } else if (allPlayersDone(st) || st.removed.every(Boolean)) {
       advanceRound()
     } else {
       st.phase = 'question'
@@ -536,9 +591,12 @@ function hostTick() {
     const idle = now - p.lastSeen
     if (idle > STALE_MS) {
       delete st.players[p.id]
+      if (st.sucker && st.sucker.targetId === p.id) st.sucker = null
+      st.wrongPlayers = st.wrongPlayers.filter(id => id !== p.id)
       changed = true
     } else if (idle > DISCONNECT_MS && p.connected) {
       p.connected = false
+      if (st.sucker && st.sucker.targetId === p.id) st.sucker = null
       changed = true
     }
   }
@@ -574,7 +632,7 @@ function hostIntent(msg, from) {
       return
     }
     st.players[from] = {
-      id: from, name, score: 0, connected: true, lastSeen: now, joinedAt: now
+      id: from, name, score: 0, connected: true, lastSeen: now, joinedAt: now, suckerUsed: false
     }
     session.net.sendSnap(snapshotFor(), from)
     broadcast(true)
@@ -594,8 +652,17 @@ function hostIntent(msg, from) {
     applyAnswer(from, Number(msg.choice))
     return
   }
+  if (msg.type === 'sucker') {
+    p.lastSeen = now
+    if (!p.connected) { p.connected = true; broadcast(true) }
+    if (msg.qIndex != null && Number(msg.qIndex) !== st.qIndex) return
+    hostUseSucker(from, String(msg.targetId || ''))
+    return
+  }
   if (msg.type === 'leave') {
     delete st.players[from]
+    if (st.sucker && st.sucker.targetId === from) st.sucker = null
+    st.wrongPlayers = st.wrongPlayers.filter(id => id !== from)
     broadcast(true)
   }
 }
@@ -671,6 +738,8 @@ function hostStartPlay() {
   st.qIndex = 0
   st.removed = [false, false, false, false]
   st.reveal = null
+  st.sucker = null
+  st.wrongPlayers = []
   st.winnerId = null
   st.winnerName = ''
   st.winnerScore = 0
@@ -686,12 +755,14 @@ function hostNewGame() {
   if (!session || session.role !== 'host' || !session.state) return
   const st = session.state
   if (st.phase !== 'winner') return
-  for (const p of Object.values(st.players)) p.score = 0
+  for (const p of Object.values(st.players)) { p.score = 0; p.suckerUsed = false }
   st.questions = pickDeck()
   st.roundCount = st.questions.length
   st.qIndex = 0
   st.removed = [false, false, false, false]
   st.reveal = null
+  st.sucker = null
+  st.wrongPlayers = []
   st.winnerId = null
   st.winnerName = ''
   st.winnerScore = 0
@@ -866,6 +937,7 @@ function leaveRoom() {
   } catch (e) {}
   if (hostTimer) { clearInterval(hostTimer); hostTimer = null }
   if (voiceCueTimer) { clearTimeout(voiceCueTimer); voiceCueTimer = null }
+  suckerPickerOpen = false
   if (old.role === 'player') {
     if (old.retry) clearInterval(old.retry)
     if (old.ping) clearInterval(old.ping)
@@ -938,13 +1010,73 @@ function answerButtonsHtml(snap, enabled) {
 function modalHtml(snap) {
   if (snap.phase !== 'reveal' || !snap.reveal) return ''
   const r = snap.reveal
-  const text = r.correct
-    ? `Correct! ${esc(r.name)} gets ${r.delta} points!`
-    : `Incorrect! ${esc(r.name)} loses ${Math.abs(r.delta)} points!`
+  let text
+  if (r.correct) {
+    text = `Correct! ${esc(r.name)} gets ${r.delta} points!`
+    if (r.sucker) text += ` ${esc(r.sucker.byName)}'s sucker backfired!`
+  } else if (r.steal) {
+    text = `Incorrect! ${esc(r.name)} loses ${Math.abs(r.delta)} points, and ${esc(r.steal.name)} takes ${r.steal.delta}!`
+  } else {
+    text = `Incorrect! ${esc(r.name)} loses ${Math.abs(r.delta)} points!`
+  }
   const answer = r.correct && r.answer
     ? `<div class="modal-answer">The correct answer is <strong>${esc(r.answer)}</strong></div>`
     : ''
   return `<div class="modal" role="alert"><div class="modal-content ${r.correct ? 'is-correct' : 'is-wrong'}"><div class="modal-text">${text}</div>${answer}</div></div>`
+}
+
+function suckerLollipopHtml() {
+  return `<span class="sucker-lollipop" aria-hidden="true"><span class="sucker-candy"></span><span class="sucker-stick"></span></span>`
+}
+
+function canUseSucker(snap) {
+  if (!snap || snap.phase !== 'question' || snap.sucker) return false
+  const me = (snap.players || []).find(p => p.id === session.selfId)
+  if (!me || me.suckerUsed || (snap.wrongPlayers || []).includes(session.selfId)) return false
+  return (snap.players || []).some(p => p.id !== session.selfId && p.connected !== false && !(snap.wrongPlayers || []).includes(p.id))
+}
+
+function suckerDockHtml(snap) {
+  if (snap.phase !== 'question') return ''
+  const me = (snap.players || []).find(p => p.id === session.selfId)
+  if (!me) return ''
+  const locked = (snap.wrongPlayers || []).includes(session.selfId)
+  const used = !!me.suckerUsed
+  const can = canUseSucker(snap)
+  const label = used ? 'Sucker used' : (locked ? 'Sitting out' : 'Sucker')
+  let banner = ''
+  if (snap.sucker) {
+    banner = snap.sucker.targetId === session.selfId
+      ? `<div class="sucker-banner is-target">${suckerLollipopHtml()}<span><strong>${esc(snap.sucker.byName)} suckered you!</strong> Pick an answer now.</span></div>`
+      : `<div class="sucker-banner">${suckerLollipopHtml()}<span><strong>${esc(snap.sucker.byName)}</strong> used a sucker on <strong>${esc(snap.sucker.targetName)}</strong>. Waiting for their answer...</span></div>`
+  }
+  return `<div class="sucker-dock">
+    ${banner}
+    <button class="sucker-btn${can ? '' : ' unavailable'}" data-action="sucker"${can ? '' : ' disabled'}>${suckerLollipopHtml()}<span class="sucker-btn-label">${label}</span></button>
+    ${locked ? '<div class="lockout-note">You\'re out for this question after a wrong guess.</div>' : ''}
+  </div>`
+}
+
+function suckerPickerHtml(snap) {
+  const targets = (snap.players || []).filter(p => p.id !== session.selfId)
+  const list = targets.length
+    ? targets.map(p => {
+        const out = p.connected === false || (snap.wrongPlayers || []).includes(p.id)
+        return `<button class="sucker-target" data-action="sucker-target" data-target="${esc(p.id)}"${out ? ' disabled' : ''}>
+          <span class="sucker-target-name">${esc(p.name)}${p.id === snap.hostId ? ' <span class="sucker-host-tag">Host</span>' : ''}</span>
+          <span class="sucker-target-score">${p.score}${out ? ' · out' : ''}</span>
+        </button>`
+      }).join('')
+    : '<p class="sucker-hint">No other players to target.</p>'
+  return `<div class="sucker-overlay" role="dialog" aria-modal="true" aria-label="Choose a player to sucker">
+    <div class="sucker-panel">
+      <div class="sucker-picker-art">${suckerLollipopHtml()}</div>
+      <h2 class="sucker-title">Who's getting the sucker?</h2>
+      <p class="sucker-hint">They must answer this question. If they get it wrong, you take the points they lose.</p>
+      <div class="sucker-targets">${list}</div>
+      <button class="sucker-cancel coolBeans" data-action="sucker-cancel">Cancel</button>
+    </div>
+  </div>`
 }
 
 function splashHtml() {
@@ -1062,7 +1194,8 @@ function instructionsHtml(snap, isHost) {
       </div>
       <div class="instructions__wrapper-question">
         <div class="instructions__question">It's a multiple choice quiz show! Pick correct answers, get points!</div>
-        <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points!</div>
+        <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points! A wrong answer locks you out for that question.</div>
+        <div class="instructions__sucker">${suckerLollipopHtml()}<span><strong>Sucker power:</strong> everyone gets one lollipop per game. Force another player to answer, and if they're wrong, you take the points they lose!</span></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">A:</div><div class="question__answer-text">Ah. I see...</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">B:</div><div class="question__answer-text">Ingenious.</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">C:</div><div class="question__answer-text">What a concept!</div></div>
@@ -1097,6 +1230,8 @@ function gameScreenHtml(snap, isHost) {
   const roundLabel = snap.isFinalRound
     ? `Final Round: ${snap.roundName}`
     : `Round ${snap.roundNumber}: ${snap.roundName}`
+  const meLocked = (snap.wrongPlayers || []).includes(session.selfId)
+  const canAnswer = snap.phase === 'question' && !meLocked && (!snap.sucker || snap.sucker.targetId === session.selfId)
   return `<div class="App game-screen${snap.isFinalRound ? ' final-round' : ''}">
     ${topbarHtml(snap.code, isHost)}
     ${playersHtml(snap.players)}
@@ -1104,10 +1239,12 @@ function gameScreenHtml(snap, isHost) {
       ${q ? `
         <div class="question-number"><span class="round-chip${snap.isFinalRound ? ' final' : ''}">${esc(roundLabel)}</span> Question ${snap.questionNumber} of ${snap.totalQuestions} · +${snap.correctPoints} / ${snap.wrongPoints}</div>
         <span class="question">${esc(q.q)}</span>
-        ${answerButtonsHtml(snap, snap.phase === 'question')}
+        ${answerButtonsHtml(snap, canAnswer)}
+        ${suckerDockHtml(snap)}
       ` : '<p class="hint">Get ready...</p>'}
     </div>
     ${modalHtml(snap)}
+    ${suckerPickerOpen ? suckerPickerHtml(snap) : ''}
   </div>`
 }
 
@@ -1233,10 +1370,12 @@ function render() {
   if (session.role === 'host') {
     const snap = snapshotFor()
     session.snap = snap
+    if (suckerPickerOpen && !canUseSucker(snap)) suckerPickerOpen = false
     const key = JSON.stringify({
       snap: stripTiming(snap),
       connected: session.connected,
-      broker: session.brokerIndex
+      broker: session.brokerIndex,
+      picker: suckerPickerOpen
     })
     if (key === lastRenderKey) return
     lastRenderKey = key
@@ -1255,9 +1394,11 @@ function render() {
   }
 
   // player
+  if (suckerPickerOpen && !canUseSucker(session.snap)) suckerPickerOpen = false
   const key = JSON.stringify({
     snap: stripTiming(session.snap),
-    flags: [session.joined, session.hostGone, session.full, session.joinSlow, session.netConnected]
+    flags: [session.joined, session.hostGone, session.full, session.joinSlow, session.netConnected],
+    picker: suckerPickerOpen
   })
   if (key === lastRenderKey) return
   lastRenderKey = key
@@ -1291,13 +1432,16 @@ function submitAnswer(choice) {
     if (session.state && session.state.phase === 'question') applyAnswer(session.selfId, choice)
     return
   }
-  if (!session.snap || session.snap.phase !== 'question') return
-  if (session.snap.removed && session.snap.removed[choice]) return
+  const snap = session.snap
+  if (!snap || snap.phase !== 'question') return
+  if (snap.removed && snap.removed[choice]) return
+  if ((snap.wrongPlayers || []).includes(session.selfId)) return
+  if (snap.sucker && snap.sucker.targetId !== session.selfId) return
   session.net.sendIntent({
     type: 'answer',
-    qIndex: session.snap.questionNumber - 1,
+    qIndex: snap.questionNumber - 1,
     choice
-  }, session.snap.hostId)
+  }, snap.hostId)
 }
 
 function handleAction(action, el) {
@@ -1335,6 +1479,37 @@ function handleAction(action, el) {
       hostNewGame(); break
     case 'next-round':
       hostStartNextRound(); break
+    case 'sucker': {
+      const snap = session && session.role === 'host' ? snapshotFor() : (session && session.snap)
+      if (canUseSucker(snap)) {
+        suckerPickerOpen = true
+        lastRenderKey = ''
+        render()
+      }
+      break
+    }
+    case 'sucker-cancel':
+      suckerPickerOpen = false
+      lastRenderKey = ''
+      render()
+      break
+    case 'sucker-target': {
+      if (!session || !el) break
+      const targetId = el.dataset.target || ''
+      suckerPickerOpen = false
+      if (session.role === 'host') {
+        hostUseSucker(session.selfId, targetId)
+      } else if (session.snap) {
+        session.net.sendIntent({
+          type: 'sucker',
+          qIndex: session.snap.questionNumber - 1,
+          targetId
+        }, session.snap.hostId)
+        lastRenderKey = ''
+        render()
+      }
+      break
+    }
     case 'answer':
       if (el) submitAnswer(Number(el.dataset.choice)); break
     case 'leave':

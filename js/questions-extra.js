@@ -1,5 +1,5 @@
 // Extra family-friendly multiple-choice questions, written for Diddly Squat.
-// Together with the original 40 this brings the bank to 215 questions.
+// Together with the original 40 and the 100-question expansion this brings the bank to 315 questions.
 
 export const EXTRA_QUESTIONS = [
   // General knowledge (25)
