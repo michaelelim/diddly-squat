@@ -542,6 +542,7 @@ function hostStartNextRound() {
   st.reveal = null
   st.sucker = null
   st.wrongPlayers = []
+  for (const p of Object.values(st.players)) p.suckerUsed = false
   st.phase = 'qIntro'
   st.phaseEndsAt = Date.now() + Q_INTRO_MS
   const nextQ = st.questions[next]
@@ -740,6 +741,7 @@ function hostStartPlay() {
   st.reveal = null
   st.sucker = null
   st.wrongPlayers = []
+  for (const p of Object.values(st.players)) p.suckerUsed = false
   st.winnerId = null
   st.winnerName = ''
   st.winnerScore = 0
@@ -1195,7 +1197,7 @@ function instructionsHtml(snap, isHost) {
       <div class="instructions__wrapper-question">
         <div class="instructions__question">It's a multiple choice quiz show! Pick correct answers, get points!</div>
         <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points! A wrong answer locks you out for that question.</div>
-        <div class="instructions__sucker">${suckerLollipopHtml()}<span><strong>Sucker power:</strong> everyone gets one lollipop per game. Force another player to answer, and if they're wrong, you take the points they lose!</span></div>
+        <div class="instructions__sucker">${suckerLollipopHtml()}<span><strong>Sucker power:</strong> everyone gets one lollipop each round. Force another player to answer, and if they're wrong, you take the points they lose!</span></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">A:</div><div class="question__answer-text">Ah. I see...</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">B:</div><div class="question__answer-text">Ingenious.</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">C:</div><div class="question__answer-text">What a concept!</div></div>
@@ -1274,12 +1276,24 @@ function recapHtml(snap, isHost) {
 
 function winnerHtml(snap, isHost) {
   const w = snap.winner || { name: '', score: 0 }
+  const ranked = (snap.players || []).slice().sort((a, b) => b.score - a.score)
   return `<div class="App winner-screen">
     ${topbarHtml(snap.code, isHost)}
     <div class="winner__wrapper">
       <h1 class="animate__animated animate__flip winner__number">Congrats!</h1>
       <div class="winner__name">${esc(w.name)}</div>
       <div class="winner__score">${w.score}</div>
+    </div>
+    <div class="winner-scores">
+      <h2 class="winner-scores__title">Final Scores</h2>
+      <div class="recap-table" role="list">
+        ${ranked.map((p, i) => `
+          <div class="recap-row${w.id && p.id === w.id ? ' leader' : ''}${p.id === session.selfId ? ' me' : ''}" role="listitem">
+            <div class="recap-rank">${i + 1}</div>
+            <div class="recap-name">${esc(p.name)}${p.id === session.selfId ? ' <span class="you-tag">You</span>' : ''}</div>
+            <div class="recap-score">${p.score}</div>
+          </div>`).join('')}
+      </div>
     </div>
     ${isHost
       ? '<button class="button coolBeans" data-action="new-game">Start a New Game</button>'

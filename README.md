@@ -8,8 +8,8 @@ A multiplayer quiz show for the whole family, rebuilt from the 2020 React capsto
 - Modern Mafia/Acrobattle-inspired UI on the indigo bokeh background, with local Outfit font and chunky answer buttons.
 - Three rounds per game: Warm-Up (5 questions, +100 / -75), Double Points (5 questions, +200 / -150), and Final Showdown (3 questions, +300 / -225).
 - A wrong answer removes that choice and locks that player out for the rest of the question. A correct answer gets a double-length reveal and shows the right choice in the modal and answer grid.
-- A score recap shows between rounds.
-- Everyone gets one Sucker lollipop per game: force another player to answer; if they are wrong, the sucker takes the points they lost.
+- A score recap shows between rounds, and the winner screen shows the full final scoreboard.
+- Everyone gets one Sucker lollipop per round: force another player to answer; if they are wrong, the sucker takes the points they lost.
 - 315 questions in the bundled bank; each game randomly picks 13.
 
 ## Run locally

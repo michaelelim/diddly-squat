@@ -1605,7 +1605,7 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- winner ---------- */
 
-.winner-screen { justify-content: center; padding: 14px 16px 40px; }
+.winner-screen { justify-content: flex-start; padding: 14px 16px 40px; }
 
 .winner__wrapper {
   display: flex;
@@ -1671,8 +1671,40 @@ button { -webkit-tap-highlight-color: transparent; }
   margin-top: 4px;
 }
 
-.winner-screen .button { margin-top: 16px; }
-.winner-screen > .hint { margin-top: 12px; }
+.winner-scores {
+  width: min(94vw, 720px);
+  margin: 4px auto 0;
+  text-align: center;
+}
+
+.winner-scores__title {
+  font-family: var(--font);
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted-light);
+  margin: 0 0 10px;
+}
+
+.winner-scores .recap-table { margin-bottom: 16px; }
+
+.you-tag {
+  display: inline-block;
+  font-size: .58rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  background: var(--orange);
+  color: #21101a;
+  border-radius: 999px;
+  padding: 2px 7px;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+
+.winner-screen .button { margin-top: 10px; }
+.winner-screen > .hint { margin-top: 10px; }
 
 /* ---------- connecting / ended screens ---------- */
 
