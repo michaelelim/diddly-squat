@@ -21,6 +21,7 @@ const STALE_MS = 60000
 const HOST_STALE_MS = 30000
 const NUDGE_MS = 8000
 const Q_INTRO_MS = 1500
+const COUNTDOWN_MS = 3000
 const REVEAL_MS = 2000
 const CORRECT_REVEAL_MS = REVEAL_MS * 2
 const NAME_KEY = 'diddly-name'
@@ -357,7 +358,7 @@ function snapshotFor() {
   if (!session || session.role !== 'host' || !session.state) return null
   const st = session.state
   const now = Date.now()
-  const inRound = st.phase === 'qIntro' || st.phase === 'question' || st.phase === 'reveal'
+  const inRound = st.phase === 'countdown' || st.phase === 'qIntro' || st.phase === 'question' || st.phase === 'reveal'
   const cur = inRound ? st.questions[st.qIndex] : null
   const last = st.questions[Math.min(st.qIndex, st.questions.length - 1)] || null
   const roundInfo = cur || last
@@ -385,7 +386,8 @@ function snapshotFor() {
     nextIsFinal: !!(nextQ && nextQ.isFinal),
     nextCorrectPoints: nextQ ? nextQ.correctPoints : null,
     nextWrongPoints: nextQ ? nextQ.wrongPoints : null,
-    question: cur && st.phase !== 'qIntro' ? { q: cur.q, choices: cur.choices.slice() } : null,
+    countdown: st.phase === 'countdown' ? Math.max(1, Math.ceil(((st.phaseEndsAt || now) - now) / 1000)) : null,
+    question: cur && st.phase !== 'qIntro' && st.phase !== 'countdown' ? { q: cur.q, choices: cur.choices.slice() } : null,
     removed: st.removed.slice(),
     wrongPlayers: (st.wrongPlayers || []).slice(),
     sucker: st.sucker ? { byId: st.sucker.byId, byName: st.sucker.byName, targetId: st.sucker.targetId, targetName: st.sucker.targetName } : null,
@@ -543,8 +545,9 @@ function hostStartNextRound() {
   st.sucker = null
   st.wrongPlayers = []
   for (const p of Object.values(st.players)) p.suckerUsed = false
-  st.phase = 'qIntro'
-  st.phaseEndsAt = Date.now() + Q_INTRO_MS
+  st.phase = 'countdown'
+  st.phaseEndsAt = Date.now() + COUNTDOWN_MS
+  st.countdownBeat = 0
   const nextQ = st.questions[next]
   if (nextQ && nextQ.isFinal) {
     playMusic('music-final')
@@ -565,7 +568,20 @@ function hostTick() {
     advanceRound()
     return
   }
-  if (st.phase === 'qIntro' && st.phaseEndsAt && now >= st.phaseEndsAt) {
+  if (st.phase === 'countdown' && st.phaseEndsAt) {
+    if (now >= st.phaseEndsAt) {
+      st.phase = 'qIntro'
+      st.phaseEndsAt = now + Q_INTRO_MS
+      broadcast(true)
+    } else {
+      const beat = Math.max(1, Math.ceil((st.phaseEndsAt - now) / 1000))
+      if (beat !== st.countdownBeat) {
+        st.countdownBeat = beat
+        playSfx('sfx-tick')
+        broadcast(true)
+      }
+    }
+  } else if (st.phase === 'qIntro' && st.phaseEndsAt && now >= st.phaseEndsAt) {
     st.phase = 'question'
     st.phaseEndsAt = 0
     broadcast(true)
@@ -609,7 +625,7 @@ function hostTick() {
     session.snap = snapshotFor()
     render()
   }
-  if (session.connected && (st.phase === 'qIntro' || st.phase === 'reveal')) broadcast(false)
+  if (session.connected && (st.phase === 'countdown' || st.phase === 'qIntro' || st.phase === 'reveal')) broadcast(false)
 }
 
 function hostIntent(msg, from) {
@@ -745,8 +761,9 @@ function hostStartPlay() {
   st.winnerId = null
   st.winnerName = ''
   st.winnerScore = 0
-  st.phase = 'qIntro'
-  st.phaseEndsAt = Date.now() + Q_INTRO_MS
+  st.phase = 'countdown'
+  st.phaseEndsAt = Date.now() + COUNTDOWN_MS
+  st.countdownBeat = 0
   playMusic('music-main')
   playSfx('sfx-start-riser', 0.35)
   cueVoice('voice-round-1', 600)
@@ -1211,6 +1228,23 @@ function instructionsHtml(snap, isHost) {
   </div>`
 }
 
+function countdownHtml(snap, isHost) {
+  const kicker = snap.isFinalRound
+    ? 'Final Round'
+    : `Round ${snap.roundNumber} of ${snap.totalRounds}`
+  const roundLine = `${snap.roundName} · +${snap.correctPoints} correct · ${snap.wrongPoints} wrong`
+  return `<div class="App intro-screen countdown-screen${snap.isFinalRound ? ' final-round' : ''}">
+    ${topbarHtml(snap.code, isHost)}
+    ${playersHtml(snap.players)}
+    <div class="question-intro countdown-intro">
+      <div class="round-kicker${snap.isFinalRound ? ' final' : ''}">${kicker}</div>
+      <div class="countdown-round-name">${esc(snap.roundName)}</div>
+      <div class="countdown__number" aria-live="assertive">${snap.countdown || 3}</div>
+      <div class="round-line">${esc(roundLine)}</div>
+    </div>
+  </div>`
+}
+
 function qIntroHtml(snap, isHost) {
   const kicker = snap.isFinalRound
     ? 'Final Round'
@@ -1395,6 +1429,7 @@ function render() {
     lastRenderKey = key
     switch (snap.phase) {
       case 'instructions': html = instructionsHtml(snap, true); break
+      case 'countdown': html = countdownHtml(snap, true); break
       case 'qIntro': html = qIntroHtml(snap, true); break
       case 'question':
       case 'reveal': html = gameScreenHtml(snap, true); break
@@ -1425,6 +1460,7 @@ function render() {
     switch (snap.phase) {
       case 'lobby': html = playerLobbyHtml(snap); break
       case 'instructions': html = instructionsHtml(snap, false); break
+      case 'countdown': html = countdownHtml(snap, false); break
       case 'qIntro': html = qIntroHtml(snap, false); break
       case 'question':
       case 'reveal': html = gameScreenHtml(snap, false); break
