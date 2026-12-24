@@ -1348,7 +1348,7 @@ function gameScreenHtml(snap, isHost) {
           <div class="buzz-timer__row"><span>Time to answer</span><span class="buzz-timer__secs">${(buzzLeft / 1000).toFixed(1)}s</span></div>
           <div class="buzz-timer__track"><div class="buzz-timer__fill" style="width:${Math.min(100, (buzzLeft / BUZZ_MS) * 100)}%"></div></div>
         </div>` : ''}
-        ${showBuzz ? '' : answerButtonsHtml(snap, canAnswer)}
+        ${answerButtonsHtml(snap, canAnswer)}
         ${suckerDockHtml(snap)}
       ` : '<p class="hint">Get ready...</p>'}
     </div>
