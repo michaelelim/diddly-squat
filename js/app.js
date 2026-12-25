@@ -22,7 +22,7 @@ const HOST_STALE_MS = 30000
 const NUDGE_MS = 8000
 const Q_INTRO_MS = 1500
 const COUNTDOWN_MS = 3000
-const BUZZ_MS = 5000
+const BUZZ_MS = 3000
 const REVEAL_MS = 2000
 const CORRECT_REVEAL_MS = REVEAL_MS * 2
 const NAME_KEY = 'diddly-name'
@@ -442,7 +442,7 @@ function hostBuzz(playerId) {
   if (st.phase !== 'question' || !st.players[playerId]) return
   if (st.wrongPlayers.includes(playerId)) return
   if (st.sucker && st.sucker.targetId !== playerId) return
-  if (st.buzz[playerId]) return
+  if (Object.keys(st.buzz).length > 0) return
   st.buzz[playerId] = Date.now() + BUZZ_MS
   playSfx('sfx-tick', 0.7)
   broadcast(true)
@@ -472,10 +472,8 @@ function applyAnswer(playerId, choice) {
   const p = st.players[playerId]
   if (!p) return
   if (st.sucker && st.sucker.targetId !== playerId) return
-  if (!st.sucker) {
-    const deadline = st.buzz && st.buzz[playerId]
-    if (!deadline || Date.now() > deadline) return
-  }
+  const deadline = st.buzz && st.buzz[playerId]
+  if (!deadline || Date.now() > deadline) return
   if (st.wrongPlayers.includes(playerId)) return
   if (!Number.isInteger(choice) || choice < 0 || choice >= 4) return
   if (st.removed[choice]) return
@@ -1122,8 +1120,9 @@ function suckerDockHtml(snap) {
   const locked = (snap.wrongPlayers || []).includes(session.selfId)
   const used = !!me.suckerUsed
   const can = canUseSucker(snap)
-  const buzzed = !!(snap.buzz && snap.buzz[session.selfId] > 0)
-  const label = used ? 'Sucker used' : (locked ? 'Sitting out' : (!buzzed ? 'Buzz in first' : 'Sucker'))
+  const activeId = snap.buzz ? (Object.keys(snap.buzz)[0] || null) : null
+  const buzzed = activeId === session.selfId
+  const label = used ? 'Sucker used' : (locked ? 'Sitting out' : (!buzzed ? (activeId ? 'Locked out' : 'Buzz in first') : 'Sucker'))
   let banner = ''
   if (snap.sucker) {
     banner = snap.sucker.targetId === session.selfId
@@ -1274,7 +1273,7 @@ function instructionsHtml(snap, isHost) {
       </div>
       <div class="instructions__wrapper-question">
         <div class="instructions__question">It's a multiple choice quiz show! Pick correct answers, get points!</div>
-        <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points! Tap Buzz In when a question appears, then you have 5 seconds to answer. A wrong answer or running out of time locks you out for that question.</div>
+        <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points! Tap Buzz In when a question appears. The first person to buzz locks everyone else out and has 3 seconds to answer. A wrong answer or running out of time locks you out for that question.</div>
         <div class="instructions__sucker">${suckerLollipopHtml()}<span><strong>Sucker power:</strong> everyone gets one lollipop each round. Force another player to answer, and if they're wrong, you take the points they lose!</span></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">A:</div><div class="question__answer-text">Ah. I see...</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">B:</div><div class="question__answer-text">Ingenious.</div></div>
@@ -1328,11 +1327,16 @@ function gameScreenHtml(snap, isHost) {
     ? `Final Round: ${snap.roundName}`
     : `Round ${snap.roundNumber}: ${snap.roundName}`
   const meLocked = (snap.wrongPlayers || []).includes(session.selfId)
-  const meBuzzed = !!(snap.buzz && snap.buzz[session.selfId] > 0)
+  const activeBuzzId = snap.buzz ? (Object.keys(snap.buzz)[0] || null) : null
+  const meBuzzed = activeBuzzId === session.selfId
   const waitingOnSucker = !!(snap.sucker && snap.sucker.targetId !== session.selfId)
   const canAnswer = snap.phase === 'question' && !meLocked && meBuzzed && !waitingOnSucker
-  const showBuzz = snap.phase === 'question' && !meLocked && !meBuzzed && !snap.sucker
+  const showBuzz = snap.phase === 'question' && !meLocked && !activeBuzzId && !snap.sucker
   const buzzLeft = meBuzzed ? snap.buzz[session.selfId] : 0
+  const activeBuzzer = activeBuzzId ? (snap.players || []).find(p => p.id === activeBuzzId) : null
+  const lockBanner = snap.phase === 'question' && !meBuzzed && activeBuzzId && !snap.sucker
+    ? `<div class="buzz-status"><strong>${esc(activeBuzzer ? activeBuzzer.name : 'A player')}</strong> buzzed in first! Waiting for their answer...</div>`
+    : ''
   return `<div class="App game-screen${snap.isFinalRound ? ' final-round' : ''}">
     ${topbarHtml(snap.code, isHost)}
     ${playersHtml(snap.players)}
@@ -1340,12 +1344,13 @@ function gameScreenHtml(snap, isHost) {
       ${q ? `
         <div class="question-number"><span class="round-chip${snap.isFinalRound ? ' final' : ''}">${esc(roundLabel)}</span> Question ${snap.questionNumber} of ${snap.totalQuestions} · +${snap.correctPoints} / ${snap.wrongPoints}</div>
         <span class="question">${esc(q.q)}</span>
+        ${lockBanner}
         ${showBuzz ? `<button class="buzz-in" data-action="buzz">
           <span class="buzz-in__title">Buzz In!</span>
-          <span class="buzz-in__hint">Tap when you're ready. You'll have 5 seconds to answer.</span>
+          <span class="buzz-in__hint">First buzz locks everyone else out. You'll have 3 seconds to answer.</span>
         </button>` : ''}
         ${snap.phase === 'question' && meBuzzed ? `<div class="buzz-timer" data-buzz-deadline="${Date.now() + buzzLeft}" data-buzz-total="${BUZZ_MS}">
-          <div class="buzz-timer__row"><span>Time to answer</span><span class="buzz-timer__secs">${(buzzLeft / 1000).toFixed(1)}s</span></div>
+          <div class="buzz-timer__row"><span>You buzzed in first · Time to answer</span><span class="buzz-timer__secs">${(buzzLeft / 1000).toFixed(1)}s</span></div>
           <div class="buzz-timer__track"><div class="buzz-timer__fill" style="width:${Math.min(100, (buzzLeft / BUZZ_MS) * 100)}%"></div></div>
         </div>` : ''}
         ${answerButtonsHtml(snap, canAnswer)}

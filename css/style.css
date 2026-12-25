@@ -1121,6 +1121,25 @@ button { -webkit-tap-highlight-color: transparent; }
   50% { transform: scale(1.015); }
 }
 
+.buzz-status {
+  width: min(96vw, 860px);
+  margin: 10px auto 4px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 209, 102, .5);
+  background: rgba(255, 209, 102, .12);
+  color: var(--paper);
+  font-size: clamp(.9rem, 2.2vw, 1.02rem);
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.buzz-status strong { color: var(--gold); font-weight: 900; }
+
+.final-round .buzz-status { border-color: rgba(255, 107, 61, .55); background: rgba(255, 107, 61, .14); }
+.final-round .buzz-status strong { color: var(--orange-soft); }
+
 .buzz-timer {
   width: min(96vw, 860px);
   margin: 0 auto 12px;
