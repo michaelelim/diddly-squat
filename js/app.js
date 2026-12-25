@@ -1345,15 +1345,15 @@ function gameScreenHtml(snap, isHost) {
         <div class="question-number"><span class="round-chip${snap.isFinalRound ? ' final' : ''}">${esc(roundLabel)}</span> Question ${snap.questionNumber} of ${snap.totalQuestions} · +${snap.correctPoints} / ${snap.wrongPoints}</div>
         <span class="question">${esc(q.q)}</span>
         ${lockBanner}
-        ${showBuzz ? `<button class="buzz-in" data-action="buzz">
-          <span class="buzz-in__title">Buzz In!</span>
-          <span class="buzz-in__hint">First buzz locks everyone else out. You'll have 3 seconds to answer.</span>
-        </button>` : ''}
         ${snap.phase === 'question' && meBuzzed ? `<div class="buzz-timer" data-buzz-deadline="${Date.now() + buzzLeft}" data-buzz-total="${BUZZ_MS}">
           <div class="buzz-timer__row"><span>You buzzed in first · Time to answer</span><span class="buzz-timer__secs">${(buzzLeft / 1000).toFixed(1)}s</span></div>
           <div class="buzz-timer__track"><div class="buzz-timer__fill" style="width:${Math.min(100, (buzzLeft / BUZZ_MS) * 100)}%"></div></div>
         </div>` : ''}
         ${answerButtonsHtml(snap, canAnswer)}
+        ${showBuzz ? `<button class="buzz-in" data-action="buzz">
+          <span class="buzz-in__title">Buzz In!</span>
+          <span class="buzz-in__hint">First buzz wins. 3 seconds to answer.</span>
+        </button>` : ''}
         ${suckerDockHtml(snap)}
       ` : '<p class="hint">Get ready...</p>'}
     </div>

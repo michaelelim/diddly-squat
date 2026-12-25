@@ -1081,10 +1081,13 @@ button { -webkit-tap-highlight-color: transparent; }
   justify-content: center;
   gap: 8px;
   width: min(96vw, 860px);
-  margin: 14px auto 0;
-  padding: 30px 24px;
-  border-radius: 26px;
+  margin: 12px auto 0;
+  padding: 14px 20px;
+  border-radius: 20px;
   border: 2px solid var(--lime);
+  position: sticky;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 5;
   background: linear-gradient(135deg, rgba(215, 255, 92, .16), rgba(255, 107, 61, .14));
   color: var(--paper);
   cursor: pointer;
@@ -1098,7 +1101,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .buzz-in:active { transform: translateY(2px); box-shadow: 0 4px 0 rgba(0, 0, 0, .25); }
 
 .buzz-in__title {
-  font-size: clamp(2.1rem, 8vw, 4.2rem);
+  font-size: clamp(1.55rem, 5vw, 2.7rem);
   font-weight: 900;
   line-height: .95;
   letter-spacing: -.045em;
@@ -1108,7 +1111,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 
 .buzz-in__hint {
-  font-size: clamp(.84rem, 2vw, 1rem);
+  font-size: clamp(.76rem, 1.9vw, .92rem);
   font-weight: 600;
   color: #e4e0ef;
 }
@@ -2070,6 +2073,11 @@ button { -webkit-tap-highlight-color: transparent; }
   .winner__wrapper { padding: 28px 18px; border-radius: 26px; }
   .sucker-dock { margin-top: 10px; }
   .sucker-btn-label { font-size: .82rem; }
+  .game-screen:has(.buzz-in) { padding-bottom: 10px; }
+  .game-screen:has(.buzz-in) .question { padding-bottom: 10px; }
+  .game-screen:has(.buzz-in) .question-number { margin-bottom: 6px; }
+  .game-screen:has(.buzz-in) .players__wrapper { max-height: 84px; overflow-y: auto; }
+  .buzz-in { padding: 10px 14px; gap: 3px; border-radius: 18px; }
   .sucker-panel { padding: 20px 16px; border-radius: 22px; }
 }
 
