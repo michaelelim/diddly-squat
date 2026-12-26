@@ -23,6 +23,8 @@ const NUDGE_MS = 8000
 const Q_INTRO_MS = 1500
 const COUNTDOWN_MS = 3000
 const BUZZ_MS = 3000
+const TYPE_WINDOW_MS = 10000
+const WAGER_MIN = 500
 const REVEAL_MS = 2000
 const CORRECT_REVEAL_MS = REVEAL_MS * 2
 const NAME_KEY = 'diddly-name'
@@ -127,6 +129,7 @@ function pickDeck() {
       if (!item) return
       const choices = shuffle([item.correct, ...item.wrong])
       deck.push({
+        category: item.category || 'General Knowledge',
         q: item.q,
         choices,
         correct: choices.indexOf(item.correct),
@@ -347,6 +350,9 @@ function createInitialState(code, hostId, hostName) {
     removed: [false, false, false, false],
     wrongPlayers: [],
     buzz: {},
+    choicesOpen: false,
+    choiceRevealAt: 0,
+    wagers: {},
     sucker: null,
     reveal: null,
     phaseEndsAt: 0,
@@ -372,9 +378,17 @@ function snapshotFor() {
       if (left > 0) buzz[id] = left
     }
   }
+  const isFinalQuestion = inRound && st.qIndex === st.roundCount - 1
   const players = Object.values(st.players)
     .sort((a, b) => a.joinedAt - b.joinedAt)
-    .map(p => ({ id: p.id, name: p.name, score: p.score, connected: !!p.connected, suckerUsed: !!p.suckerUsed }))
+    .map(p => ({
+      id: p.id,
+      name: p.name,
+      score: p.score,
+      connected: !!p.connected,
+      suckerUsed: !!p.suckerUsed,
+      wager: isFinalQuestion ? (st.wagers && st.wagers[p.id] != null ? st.wagers[p.id] : Math.max(p.score, WAGER_MIN)) : null
+    }))
   return {
     code: st.code,
     hostId: st.hostId,
@@ -396,10 +410,15 @@ function snapshotFor() {
     nextCorrectPoints: nextQ ? nextQ.correctPoints : null,
     nextWrongPoints: nextQ ? nextQ.wrongPoints : null,
     countdown: st.phase === 'countdown' ? Math.max(1, Math.ceil(((st.phaseEndsAt || now) - now) / 1000)) : null,
+    category: cur ? (cur.category || 'General Knowledge') : null,
     question: cur && st.phase !== 'qIntro' && st.phase !== 'countdown' ? { q: cur.q, choices: cur.choices.slice() } : null,
     removed: st.removed.slice(),
     wrongPlayers: (st.wrongPlayers || []).slice(),
     buzz,
+    choicesOpen: !!st.choicesOpen,
+    choiceRevealMs: st.phase === 'question' && !st.choicesOpen && st.choiceRevealAt ? Math.max(0, st.choiceRevealAt - now) : 0,
+    isFinalQuestion,
+    wagerMin: WAGER_MIN,
     sucker: st.sucker ? { byId: st.sucker.byId, byName: st.sucker.byName, targetId: st.sucker.targetId, targetName: st.sucker.targetName } : null,
     reveal: st.reveal && st.phase === 'reveal'
       ? {
@@ -407,6 +426,7 @@ function snapshotFor() {
           correct: st.reveal.correct,
           delta: st.reveal.delta,
           answer: st.reveal.correct ? (st.reveal.answer || null) : null,
+          guess: st.reveal.guess || null,
           sucker: st.reveal.sucker || null,
           steal: st.reveal.steal || null,
           remainingMs: Math.max(0, (st.phaseEndsAt || now) - now)
@@ -466,7 +486,7 @@ function hostUseSucker(byId, targetId) {
   broadcast(true)
 }
 
-function applyAnswer(playerId, choice) {
+function applyAnswer(playerId, choice, typedText) {
   const st = session.state
   if (!st || st.phase !== 'question') return
   const p = st.players[playerId]
@@ -475,35 +495,48 @@ function applyAnswer(playerId, choice) {
   const deadline = st.buzz && st.buzz[playerId]
   if (!deadline || Date.now() > deadline) return
   if (st.wrongPlayers.includes(playerId)) return
-  if (!Number.isInteger(choice) || choice < 0 || choice >= 4) return
-  if (st.removed[choice]) return
   const q = st.questions[st.qIndex]
   if (!q) return
+  const choicesOpen = !!st.choicesOpen
+  if (choicesOpen) {
+    if (!Number.isInteger(choice) || choice < 0 || choice >= 4) return
+    if (st.removed[choice]) return
+  } else if (!String(typedText || '').trim()) {
+    return
+  }
   const sucker = st.sucker
   const suckerInfo = sucker ? { byId: sucker.byId, byName: sucker.byName, targetId: sucker.targetId, targetName: sucker.targetName } : null
-  if (choice === q.correct) {
-    p.score += q.correctPoints
-    st.reveal = { name: p.name, correct: true, delta: q.correctPoints, answer: q.choices[q.correct], sucker: suckerInfo, steal: null }
+  const isFinal = st.qIndex === st.roundCount - 1
+  const stake = isFinal
+    ? (st.wagers && st.wagers[playerId] != null ? st.wagers[playerId] : Math.max(p.score, WAGER_MIN))
+    : q.correctPoints
+  const winPoints = isFinal ? stake : q.correctPoints
+  const losePoints = isFinal ? -stake : q.wrongPoints
+  const correct = choicesOpen ? choice === q.correct : answerMatches(typedText, q.choices[q.correct])
+  const guess = choicesOpen ? null : String(typedText || '').trim().slice(0, 60)
+  if (correct) {
+    p.score += winPoints
+    st.reveal = { name: p.name, correct: true, delta: winPoints, answer: q.choices[q.correct], guess, sucker: suckerInfo, steal: null }
     playSfx('sfx-correct')
   } else {
-    p.score += q.wrongPoints
+    p.score += losePoints
     st.wrongPlayers.push(playerId)
-    st.removed[choice] = true
+    if (choicesOpen && Number.isInteger(choice)) st.removed[choice] = true
     let steal = null
     if (sucker) {
       const by = st.players[sucker.byId]
       if (by) {
-        by.score += Math.abs(q.wrongPoints)
-        steal = { name: by.name, delta: Math.abs(q.wrongPoints) }
+        by.score += Math.abs(losePoints)
+        steal = { name: by.name, delta: Math.abs(losePoints) }
       }
     }
-    st.reveal = { name: p.name, correct: false, delta: q.wrongPoints, sucker: suckerInfo, steal }
+    st.reveal = { name: p.name, correct: false, delta: losePoints, guess, sucker: suckerInfo, steal }
     playSfx('sfx-wrong')
   }
   st.sucker = null
   if (st.buzz) delete st.buzz[playerId]
   st.phase = 'reveal'
-  st.phaseEndsAt = Date.now() + (choice === q.correct ? CORRECT_REVEAL_MS : REVEAL_MS)
+  st.phaseEndsAt = Date.now() + (correct ? CORRECT_REVEAL_MS : REVEAL_MS)
   broadcast(true)
 }
 
@@ -549,6 +582,9 @@ function advanceRound() {
   st.sucker = null
   st.wrongPlayers = []
   st.buzz = {}
+  st.choicesOpen = false
+  st.choiceRevealAt = 0
+  st.wagers = {}
   st.phase = 'qIntro'
   st.phaseEndsAt = Date.now() + Q_INTRO_MS
   const nextQ = st.questions[next]
@@ -574,6 +610,9 @@ function hostStartNextRound() {
   st.sucker = null
   st.wrongPlayers = []
   st.buzz = {}
+  st.choicesOpen = false
+  st.choiceRevealAt = 0
+  st.wagers = {}
   for (const p of Object.values(st.players)) p.suckerUsed = false
   st.phase = 'countdown'
   st.phaseEndsAt = Date.now() + COUNTDOWN_MS
@@ -587,6 +626,42 @@ function hostStartNextRound() {
     cueVoice('voice-round-2')
   }
   broadcast(true)
+}
+
+function normalizeAnswer(value) {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^the\s+/, '')
+}
+
+function answerMatches(input, correct) {
+  const a = normalizeAnswer(input)
+  const b = normalizeAnswer(correct)
+  if (!a || !b) return false
+  if (a === b) return true
+  if (a.length >= 2 && b.startsWith(a + ' ')) return true
+  if (b.length >= 2 && a.startsWith(b + ' ')) return true
+  return false
+}
+
+function beginQuestion(st, now) {
+  st.phase = 'question'
+  st.phaseEndsAt = 0
+  st.buzz = {}
+  st.choicesOpen = false
+  st.choiceRevealAt = now + TYPE_WINDOW_MS
+  st.wagers = {}
+  if (st.qIndex === st.roundCount - 1) {
+    for (const p of Object.values(st.players)) {
+      st.wagers[p.id] = Math.max(p.score, WAGER_MIN)
+    }
+  }
 }
 
 function hostTick() {
@@ -613,6 +688,11 @@ function hostTick() {
     advanceRound()
     return
   }
+  if (st.phase === 'question' && !st.choicesOpen && st.choiceRevealAt && now >= st.choiceRevealAt && Object.keys(st.buzz).length === 0) {
+    st.choicesOpen = true
+    playSfx('sfx-round-advance', 0.45)
+    broadcast(true)
+  }
   if (st.phase === 'countdown' && st.phaseEndsAt) {
     if (now >= st.phaseEndsAt) {
       st.phase = 'qIntro'
@@ -627,9 +707,7 @@ function hostTick() {
       }
     }
   } else if (st.phase === 'qIntro' && st.phaseEndsAt && now >= st.phaseEndsAt) {
-    st.phase = 'question'
-    st.buzz = {}
-    st.phaseEndsAt = 0
+    beginQuestion(st, now)
     broadcast(true)
   } else if (st.phase === 'reveal' && st.phaseEndsAt && now >= st.phaseEndsAt) {
     if (st.reveal && st.reveal.correct) {
@@ -721,7 +799,7 @@ function hostIntent(msg, from) {
     p.lastSeen = now
     if (!p.connected) { p.connected = true; broadcast(true) }
     if (msg.qIndex != null && Number(msg.qIndex) !== st.qIndex) return
-    applyAnswer(from, Number(msg.choice))
+    applyAnswer(from, Number(msg.choice), msg.text != null ? String(msg.text) : null)
     return
   }
   if (msg.type === 'sucker') {
@@ -814,6 +892,9 @@ function hostStartPlay() {
   st.sucker = null
   st.wrongPlayers = []
   st.buzz = {}
+  st.choicesOpen = false
+  st.choiceRevealAt = 0
+  st.wagers = {}
   for (const p of Object.values(st.players)) p.suckerUsed = false
   st.winnerId = null
   st.winnerName = ''
@@ -1095,10 +1176,13 @@ function modalHtml(snap) {
   } else {
     text = `Incorrect! ${esc(r.name)} loses ${Math.abs(r.delta)} points!`
   }
+  const guess = !r.correct && r.guess
+    ? `<div class="modal-guess">Answered: <strong>${esc(r.guess)}</strong></div>`
+    : ''
   const answer = r.correct && r.answer
     ? `<div class="modal-answer">The correct answer is <strong>${esc(r.answer)}</strong></div>`
     : ''
-  return `<div class="modal" role="alert"><div class="modal-content ${r.correct ? 'is-correct' : 'is-wrong'}"><div class="modal-text">${text}</div>${answer}</div></div>`
+  return `<div class="modal" role="alert"><div class="modal-content ${r.correct ? 'is-correct' : 'is-wrong'}"><div class="modal-text">${text}</div>${guess}${answer}</div></div>`
 }
 
 function suckerLollipopHtml() {
@@ -1273,7 +1357,7 @@ function instructionsHtml(snap, isHost) {
       </div>
       <div class="instructions__wrapper-question">
         <div class="instructions__question">It's a multiple choice quiz show! Pick correct answers, get points!</div>
-        <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points! Tap Buzz In when a question appears. The first person to buzz locks everyone else out and has 3 seconds to answer. A wrong answer or running out of time locks you out for that question.</div>
+        <div class="instructions__rounds">Three rounds: Warm-Up, Double Points, then the Final Showdown. Later rounds are worth more points! Tap Buzz In when a question appears. The first person to buzz locks everyone else out and has 3 seconds to answer. For the first 10 seconds the choices are hidden, so buzz in and type your answer. If nobody buzzes, the choices appear after 10 seconds. The last question is a final wager: all your points, or 500 if you have less.</div>
         <div class="instructions__sucker">${suckerLollipopHtml()}<span><strong>Sucker power:</strong> everyone gets one lollipop each round. Force another player to answer, and if they're wrong, you take the points they lose!</span></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">A:</div><div class="question__answer-text">Ah. I see...</div></div>
         <div class="question__answer-wrapper sample"><div class="question__letter">B:</div><div class="question__answer-text">Ingenious.</div></div>
@@ -1309,13 +1393,16 @@ function qIntroHtml(snap, isHost) {
   const kicker = snap.isFinalRound
     ? 'Final Round'
     : `Round ${snap.roundNumber} of ${snap.totalRounds}`
-  const roundLine = `${snap.roundName} · +${snap.correctPoints} correct · ${snap.wrongPoints} wrong`
+  const roundLine = snap.isFinalQuestion
+    ? `Final Wager · all your points · minimum ${snap.wagerMin}`
+    : `${snap.roundName} · +${snap.correctPoints} correct · ${snap.wrongPoints} wrong`
   return `<div class="App intro-screen${snap.isFinalRound ? ' final-round' : ''}">
     ${topbarHtml(snap.code, isHost)}
     ${playersHtml(snap.players)}
     <div class="question-intro">
       <div class="round-kicker${snap.isFinalRound ? ' final' : ''}">${kicker}</div>
-      <h1 class="animate__animated animate__jackInTheBox question-intro__title">Question ${snap.questionNumber}</h1>
+      ${snap.category ? `<div class="category-chip${snap.isFinalQuestion ? ' is-wager' : ''}">${snap.isFinalQuestion ? 'Final Wager Category' : 'Category'}: <strong>${esc(snap.category)}</strong></div>` : ''}
+      <h1 class="animate__animated animate__jackInTheBox question-intro__title">${snap.isFinalQuestion ? 'Final Wager' : `Question ${snap.questionNumber}`}</h1>
       <div class="round-line">${esc(roundLine)}</div>
     </div>
   </div>`
@@ -1326,33 +1413,57 @@ function gameScreenHtml(snap, isHost) {
   const roundLabel = snap.isFinalRound
     ? `Final Round: ${snap.roundName}`
     : `Round ${snap.roundNumber}: ${snap.roundName}`
+  const me = (snap.players || []).find(p => p.id === session.selfId)
   const meLocked = (snap.wrongPlayers || []).includes(session.selfId)
   const activeBuzzId = snap.buzz ? (Object.keys(snap.buzz)[0] || null) : null
   const meBuzzed = activeBuzzId === session.selfId
+  const choicesOpen = !!snap.choicesOpen
   const waitingOnSucker = !!(snap.sucker && snap.sucker.targetId !== session.selfId)
   const canAnswer = snap.phase === 'question' && !meLocked && meBuzzed && !waitingOnSucker
   const showBuzz = snap.phase === 'question' && !meLocked && !activeBuzzId && !snap.sucker
+  const showTyped = canAnswer && !choicesOpen
   const buzzLeft = meBuzzed ? snap.buzz[session.selfId] : 0
   const activeBuzzer = activeBuzzId ? (snap.players || []).find(p => p.id === activeBuzzId) : null
   const lockBanner = snap.phase === 'question' && !meBuzzed && activeBuzzId && !snap.sucker
     ? `<div class="buzz-status"><strong>${esc(activeBuzzer ? activeBuzzer.name : 'A player')}</strong> buzzed in first! Waiting for their answer...</div>`
+    : ''
+  const choiceLeft = snap.choiceRevealMs || 0
+  const showChoiceCountdown = snap.phase === 'question' && !choicesOpen && !activeBuzzId && choiceLeft > 0
+  const wagerBanner = snap.isFinalQuestion && me
+    ? `<div class="wager-banner">
+        <div class="wager-banner__head">
+          <span class="wager-banner__tag">Final Wager</span>
+          ${snap.category ? `<span class="wager-banner__category">Category: <strong>${esc(snap.category)}</strong></span>` : ''}
+        </div>
+        <div class="wager-banner__body">Correct adds <strong>${me.wager}</strong> points, wrong loses them. Your wager: <strong>${me.wager}</strong> (all your points, min ${snap.wagerMin}).</div>
+      </div>`
     : ''
   return `<div class="App game-screen${snap.isFinalRound ? ' final-round' : ''}">
     ${topbarHtml(snap.code, isHost)}
     ${playersHtml(snap.players)}
     <div class="question__wrapper">
       ${q ? `
-        <div class="question-number"><span class="round-chip${snap.isFinalRound ? ' final' : ''}">${esc(roundLabel)}</span> Question ${snap.questionNumber} of ${snap.totalQuestions} · +${snap.correctPoints} / ${snap.wrongPoints}</div>
+        <div class="question-number"><span class="round-chip${snap.isFinalRound ? ' final' : ''}">${esc(roundLabel)}</span> Question ${snap.questionNumber} of ${snap.totalQuestions} · ${snap.isFinalQuestion ? 'Final Wager' : `+${snap.correctPoints} / ${snap.wrongPoints}`}</div>
         <span class="question">${esc(q.q)}</span>
+        ${wagerBanner}
         ${lockBanner}
+        ${showChoiceCountdown ? `<div class="choice-countdown" data-choice-deadline="${Date.now() + choiceLeft}">Multiple choice unlocks in <strong class="choice-countdown__secs">${(choiceLeft / 1000).toFixed(1)}s</strong><span class="choice-countdown__hint">Buzz in to type your answer now</span></div>` : ''}
         ${snap.phase === 'question' && meBuzzed ? `<div class="buzz-timer" data-buzz-deadline="${Date.now() + buzzLeft}" data-buzz-total="${BUZZ_MS}">
-          <div class="buzz-timer__row"><span>You buzzed in first · Time to answer</span><span class="buzz-timer__secs">${(buzzLeft / 1000).toFixed(1)}s</span></div>
+          <div class="buzz-timer__row"><span>You buzzed in first · ${choicesOpen ? 'Pick an answer' : 'Type your answer'} · <span class="buzz-timer__secs">${(buzzLeft / 1000).toFixed(1)}s</span></span></div>
           <div class="buzz-timer__track"><div class="buzz-timer__fill" style="width:${Math.min(100, (buzzLeft / BUZZ_MS) * 100)}%"></div></div>
         </div>` : ''}
-        ${answerButtonsHtml(snap, canAnswer)}
+        ${choicesOpen ? answerButtonsHtml(snap, canAnswer) : ''}
+        ${showTyped ? `<div class="typed-answer">
+          <label class="typed-answer__label" for="typed-answer-input">Type your answer</label>
+          <div class="typed-answer__row">
+            <input id="typed-answer-input" class="typed-answer__input" type="text" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your answer...">
+            <button class="typed-answer__submit coolBeans" data-action="submit-typed">Submit</button>
+          </div>
+          <div class="typed-answer__hint">Multiple choice appears after 10 seconds if nobody buzzes.</div>
+        </div>` : ''}
         ${showBuzz ? `<button class="buzz-in" data-action="buzz">
           <span class="buzz-in__title">Buzz In!</span>
-          <span class="buzz-in__hint">First buzz wins. 3 seconds to answer.</span>
+          <span class="buzz-in__hint">${choicesOpen ? 'First buzz wins. Pick your answer in 3 seconds.' : 'First buzz wins. Type your answer in 3 seconds.'}</span>
         </button>` : ''}
         ${suckerDockHtml(snap)}
       ` : '<p class="hint">Get ready...</p>'}
@@ -1474,6 +1585,7 @@ function stripTiming(obj) {
   return {
     ...obj,
     remainingMs: 0,
+    choiceRevealMs: 0,
     buzz: obj.buzz ? Object.keys(obj.buzz).sort() : null,
     reveal: obj.reveal ? { ...obj.reveal, remainingMs: 0 } : null
   }
@@ -1518,6 +1630,7 @@ function render() {
     }
     app.innerHTML = html
     if (snap.phase === 'lobby') drawInlineQr()
+    focusTypedInput()
     return
   }
 
@@ -1549,11 +1662,38 @@ function render() {
     }
   }
   app.innerHTML = html
+  focusTypedInput()
+}
+
+function focusTypedInput() {
+  const el = document.getElementById('typed-answer-input')
+  if (!el || el.disabled) return
+  el.focus({ preventScroll: true })
 }
 
 /* ------------------------------------------------------------------ */
 /* actions                                                             */
 /* ------------------------------------------------------------------ */
+
+function submitTypedAnswer() {
+  if (!session) return
+  const input = document.getElementById('typed-answer-input')
+  const text = input ? input.value.trim() : ''
+  if (!text) { toast('Type an answer first'); return }
+  if (session.role === 'host') {
+    if (session.state && session.state.phase === 'question') applyAnswer(session.selfId, null, text)
+    return
+  }
+  const snap = session.snap
+  if (!snap || snap.phase !== 'question' || snap.choicesOpen) return
+  if ((snap.wrongPlayers || []).includes(session.selfId)) return
+  session.net.sendIntent({
+    type: 'answer',
+    qIndex: snap.questionNumber - 1,
+    text
+  }, snap.hostId)
+  if (input) input.disabled = true
+}
 
 function submitAnswer(choice) {
   if (!session) return
@@ -1653,6 +1793,8 @@ function handleAction(action, el) {
     }
     case 'answer':
       if (el) submitAnswer(Number(el.dataset.choice)); break
+    case 'submit-typed':
+      submitTypedAnswer(); break
     case 'leave':
       leaveRoom(); break
   }
@@ -1667,6 +1809,11 @@ app.addEventListener('click', e => {
 
 app.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !e.target.matches('input')) return
+  if (e.target.id === 'typed-answer-input') {
+    e.preventDefault()
+    submitTypedAnswer()
+    return
+  }
   const form = e.target.closest('.form-screen')
   if (!form) return
   e.preventDefault()
@@ -1699,6 +1846,14 @@ function updateBuzzClocks() {
     if (secs) secs.textContent = (left / 1000).toFixed(1) + 's'
     if (fill) fill.style.width = Math.min(100, (left / total) * 100) + '%'
     el.classList.toggle('is-low', left <= 2000)
+  }
+  const choiceNodes = document.querySelectorAll('[data-choice-deadline]')
+  for (const el of choiceNodes) {
+    const deadline = Number(el.dataset.choiceDeadline) || 0
+    const left = Math.max(0, deadline - Date.now())
+    const secs = el.querySelector('.choice-countdown__secs')
+    if (secs) secs.textContent = (left / 1000).toFixed(1) + 's'
+    el.classList.toggle('is-urgent', left <= 3000)
   }
 }
 
